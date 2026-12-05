@@ -114,6 +114,22 @@ class EmergenciesService:
 
         self.repo.add(emergency)
 
+        initial_fields = (
+            "type", 
+            "type_detail",
+            "title",
+            "description",
+            "severity",
+            "location_description",
+            "date_time",
+        )
+ 
+        initial_values = {
+            field: (None, getattr(emergency, field))
+            for field in initial_fields
+            if getattr(emergency,field) is not None
+        }
+
         record_audit_event(
             self.db,
             emergency_id=emergency.id,
@@ -121,6 +137,7 @@ class EmergenciesService:
             actor=actor.username,
             actor_role=actor.role,
             new_status=emergency.status,
+            changes=initial_values,
         )
         return emergency
 
