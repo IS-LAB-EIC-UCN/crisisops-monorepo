@@ -1,6 +1,12 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 class AssignmentCreate(BaseModel):
@@ -62,3 +68,65 @@ class BrigadeValidationResponse(BaseModel):
         default_factory=list,
         description="Lista de competencias faltantes (vacía si la cobertura es completa)",
     )
+
+
+class CertificationUpdate(BaseModel):
+    issued_at: datetime = Field(
+        ...,
+        description="Fecha y hora de emision de la certificacion",
+    )
+    expires_at: datetime = Field(
+        ...,
+        description="Fecha y hora de expiracion de la certificacion",
+    )
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "CertificationUpdate":
+        if _to_utc(self.expires_at) <= _to_utc(self.issued_at):
+            raise ValueError(
+                "La fecha de expiracion debe ser posterior a la fecha de emision."
+            )
+        return self
+
+
+class CertificationCreate(BaseModel):
+    skill_code: str = Field(
+        ...,
+        min_length=1,
+        description="Codigo de la competencia certificada",
+    )
+    issued_at: datetime = Field(
+        ...,
+        description="Fecha y hora de emision de la certificacion",
+    )
+    expires_at: datetime = Field(
+        ...,
+        description="Fecha y hora de expiracion de la certificacion",
+    )
+
+    @field_validator("skill_code")
+    @classmethod
+    def validate_skill_code(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("El codigo de competencia no puede estar vacio.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "CertificationCreate":
+        if _to_utc(self.expires_at) <= _to_utc(self.issued_at):
+            raise ValueError(
+                "La fecha de expiracion debe ser posterior a la fecha de emision."
+            )
+        return self
+
+
+class CertificationResponse(BaseModel):
+    id: int
+    responder_id: int
+    skill_code: str
+    issued_at: datetime
+    expires_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
