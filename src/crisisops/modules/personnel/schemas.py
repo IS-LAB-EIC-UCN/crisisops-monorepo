@@ -62,3 +62,11 @@ class BrigadeValidationResponse(BaseModel):
         default_factory=list,
         description="Lista de competencias faltantes (vacía si la cobertura es completa)",
     )
+
+
+class IndisponibilidadExcepcional(BaseModel):
+    brigadista_id: int = Field(..., ge=1)
+    inicio: datetime
+    fin: datetime
+    motivo: str = Field(..., min_length=1)
+
