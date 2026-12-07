@@ -62,3 +62,23 @@ class BrigadeValidationResponse(BaseModel):
         default_factory=list,
         description="Lista de competencias faltantes (vacía si la cobertura es completa)",
     )
+
+
+class RequisitoPerfilMision(BaseModel):
+    perfil: str = Field(..., min_length=1)
+    cantidad: int = Field(..., ge=1)
+
+
+class RequisitosMisionEntrada(BaseModel):
+    mision_id: int = Field(..., ge=1)
+    nivel_riesgo: str = Field(..., min_length=1)
+    requisitos_adicionales: list[RequisitoPerfilMision] = Field(default_factory=list)
+
+
+class RequisitosMisionTraducidos(BaseModel):
+    mision_id: int
+    nivel_riesgo: str
+    competencias_requeridas: list[str]
+    perfiles_requeridos: list[RequisitoPerfilMision]
+    dotacion_minima: int
+
