@@ -1,5 +1,6 @@
 #from crisisops.modules.emergencies.rules import find_field_issues
 from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import wraps
 from typing import ParamSpec, TypeVar
 
@@ -13,6 +14,7 @@ from crisisops.modules.emergencies.exceptions import (
     EmergencyValidationError,
     ExceptionActionRequiresJustification,
     InvalidEmergencyUpdate,
+    InvalidHistoryFilter,
     InvalidStateTransition,
     UnauthorizedAction,
 )
@@ -21,6 +23,7 @@ from crisisops.modules.emergencies.repository import EmergenciesRepository
 from crisisops.modules.emergencies.schemas import (
     EmergencyCreate,
     EmergencyUpdate,
+    HistoryEntry,
     ValidationDecision,
 )
 from crisisops.modules.emergencies.validators import schemas_validate_emergency
@@ -78,6 +81,13 @@ def _require_role(actor: CurrentUser, allowed: tuple[Role, ...], action: str) ->
             f"El rol {actor.role.value} no puede {action}. "
             f"Roles permitidos: {', '.join(role.value for role in allowed)}."
         )
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 class EmergenciesService:
     """Casos de uso y reglas de negocio del módulo emergencies."""
@@ -283,4 +293,50 @@ class EmergenciesService:
         self.get_or_raise(emergency_id)
         return self.repo.list_audit_logs(emergency_id)
         
-        
+    def get_history(
+        self,
+        emergency_id: int,
+        action: AuditAction | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+    ) -> list[HistoryEntry]:
+        self.get_or_raise(emergency_id)
+
+        date_from = _as_utc(date_from)
+        date_to = _as_utc(date_to)
+        if date_from and date_to and date_from > date_to:
+            raise InvalidHistoryFilter("date_from no puede ser posterior a date_to.")
+
+        current_status = None
+        current_severity = None
+        history = []
+
+        for log in self.repo.list_audit_logs(emergency_id):
+            if log.new_status is not None:
+                current_status = log.new_status
+            if log.changes and "severity" in log.changes:
+                current_severity = log.changes["severity"]["after"]
+
+            occurred_at = _as_utc(log.occurred_at)
+            if action is not None and log.action != action:
+                continue
+            if date_from and occurred_at < date_from:
+                continue
+            if date_to and occurred_at > date_to:
+                continue
+            history.append(
+                HistoryEntry(
+                    id=log.id,
+                    occurred_at=occurred_at,
+                    action=log.action,
+                    actor=log.actor,
+                    actor_role=log.actor_role,
+                    previous_status=log.previous_status,
+                    status_after=current_status,
+                    severity_after=current_severity,
+                    reason=log.reason,
+                    changes=log.changes,
+                )
+            )
+
+        return history

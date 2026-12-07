@@ -128,3 +128,15 @@ class AuditLogRead(BaseModel):
     reason: str | None
     changes: dict[str, Any] | None
 
+class HistoryEntry(BaseModel):
+    id: int
+    occurred_at: datetime
+    action: AuditAction
+    actor: str
+    actor_role: Role
+    previous_status: EmergencyStatus | None
+    status_after: EmergencyStatus | None
+    severity_after: Severity | None
+    reason: str | None
+    changes: dict[str, Any] | None
+    

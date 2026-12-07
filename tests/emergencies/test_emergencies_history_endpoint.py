@@ -1,0 +1,67 @@
+URL = "/api/v1/emergencies"
+
+REPORT = {
+    "type": "FIRE",
+    "date_time": "2026-10-20T10:00:00Z",
+    "reported_by": "operator1",
+    "title": "Incendio forestal en cerro",
+    "description": "Incendio forestal de gran magnitud en el cerro. " * 3,
+    "location_description": "Cerro Alegre, Valparaíso",
+    "severity": "LOW",
+}
+
+def _evolve(client) -> int:
+    emergency_id = client.post(URL, json=REPORT).json()["id"]
+    client.patch(f"{URL}/{emergency_id}", json={"severity": "HIGH"})
+    client.post(f"{URL}/{emergency_id}/validate", json={"approved": True})
+    return emergency_id
+
+def test_history_follows_the_evolution_in_order(client):
+    emergency_id = _evolve(client)
+
+    response = client.get(f"{URL}/{emergency_id}/history")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [entry["action"] for entry in body] == ["CREATED", "UPDATED", "VALIDATED"]
+    assert [entry["severity_after"] for entry in body] == ["LOW", "HIGH", "HIGH"]
+    assert [entry["status_after"] for entry in body] == ["REPORTED", "REPORTED",
+    "VALIDATED"]
+
+def test_history_can_be_filtered_by_action(client):
+    emergency_id = _evolve(client)
+
+    response = client.get(f"{URL}/{emergency_id}/history", params={"action":
+    "UPDATED"})
+
+    (entry,) = response.json()
+    assert entry["severity_after"] == "HIGH"
+    assert entry["status_after"] == "REPORTED"
+
+def test_history_can_be_filtered_by_date_range(client):
+    emergency_id = _evolve(client)
+
+    future = client.get(
+        f"{URL}/{emergency_id}/history", params={"date_from": "2999-01-01T00:00:00Z"}
+    )
+
+    past = client.get(
+        f"{URL}/{emergency_id}/history", params={"date_to": "2000-01-01T00:00:00Z"}
+    )
+    assert future.json() == []
+    assert past.json() == []
+
+def test_history_rejects_an_inverted_range(client):
+    emergency_id = _evolve(client)
+
+    response = client.get(
+        f"{URL}/{emergency_id}/history",
+        params={"date_from": "2026-12-31T00:00:00Z", "date_to": 
+                "2026-01-01T00:00:00Z"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "invalid_history_filter"
+
+def test_history_of_a_missing_emergency_is_404(client):
+    assert client.get(f"{URL}/999999/history").status_code == 404
