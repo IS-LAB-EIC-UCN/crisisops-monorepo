@@ -58,6 +58,12 @@ class ResponderSkill(Base):
     responder: Mapped[Responder] = relationship(back_populates="skills")
 
 
+class CertificationStatus(enum.StrEnum):
+    VIGENTE = "VIGENTE"
+    POR_VENCER = "POR_VENCER"
+    VENCIDA = "VENCIDA"
+
+
 class Certification(Base):
     __tablename__ = "certifications"
 

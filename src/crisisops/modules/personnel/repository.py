@@ -62,6 +62,14 @@ class PersonnelRepository:
         self.db.refresh(certification)
         return certification
 
+    def get_active_responders_certifications(self) -> list[Certification]:
+        stmt = (
+            select(Certification)
+            .join(Responder, Certification.responder_id == Responder.id)
+            .where(Responder.is_active.is_(True))
+        )
+        return list(self.db.scalars(stmt).all())
+
     def get_skill(self, skill_code):
         """Competencia por código, o None."""
         return self.db.scalars(select(Skill).where(Skill.code == skill_code)).first()

@@ -15,6 +15,7 @@ from crisisops.modules.personnel.schemas import (
     BrigadeValidationResponse,
     CertificationCreate,
     CertificationResponse,
+    CertificationValidityOut,
     EligibilityQuery,
     ResponderOut,
     SkillAssign,
@@ -185,6 +186,26 @@ def create_responder_certification(
         msg = str(e).lower()
         if "no existe" in msg or "not found" in msg:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/certifications/expiring",
+    response_model=list[CertificationValidityOut],
+    status_code=status.HTTP_200_OK,
+    summary="Listar certificaciones vencidas o próximas a vencer de personal activo",
+)
+def list_expiring_certifications(
+    warning_days: Annotated[int, Query(ge=0)] = 30,
+    reference_date: Annotated[datetime | None, Query()] = None,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> list[CertificationValidityOut]:
+    try:
+        return service.list_expiring_or_expired_certifications(
+            warning_days=warning_days,
+            reference_date=reference_date,
+        )
+    except DomainError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
 
 

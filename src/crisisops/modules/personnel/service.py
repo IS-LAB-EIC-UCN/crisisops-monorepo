@@ -1,14 +1,19 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.personnel.models import (
     Certification,
+    CertificationStatus,
     PersonnelAssignment,
     Responder,
     ResponderSkill,
 )
 from crisisops.modules.personnel.repository import PersonnelRepository
-from crisisops.modules.personnel.schemas import AssignmentCreate, CertificationCreate
+from crisisops.modules.personnel.schemas import (
+    AssignmentCreate,
+    CertificationCreate,
+    CertificationValidityOut,
+)
 
 
 class PersonnelService:
@@ -207,3 +212,59 @@ class PersonnelService:
             expires_at=data.expires_at,
         )
         return self.repository.add_certification(cert)
+
+    @staticmethod
+    def _to_utc(dt: datetime) -> datetime:
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
+
+    def get_certification_status(
+        self,
+        certification: Certification,
+        reference_date: datetime | None = None,
+        warning_days: int = 30,
+    ) -> CertificationStatus:
+        if warning_days < 0:
+            raise DomainError("warning_days debe ser mayor o igual a 0.")
+
+        now = self._to_utc(reference_date or datetime.now(UTC))
+        expires_at = self._to_utc(certification.expires_at)
+
+        if now >= expires_at:
+            return CertificationStatus.VENCIDA
+        if expires_at - now <= timedelta(days=warning_days):
+            return CertificationStatus.POR_VENCER
+        return CertificationStatus.VIGENTE
+
+    def list_expiring_or_expired_certifications(
+        self,
+        warning_days: int = 30,
+        reference_date: datetime | None = None,
+    ) -> list[CertificationValidityOut]:
+        if warning_days < 0:
+            raise DomainError("warning_days debe ser mayor o igual a 0.")
+
+        now = self._to_utc(reference_date or datetime.now(UTC))
+        certifications = self.repository.get_active_responders_certifications()
+        results: list[CertificationValidityOut] = []
+
+        for cert in certifications:
+            cert_status = self.get_certification_status(
+                cert,
+                reference_date=now,
+                warning_days=warning_days,
+            )
+            if cert_status in (CertificationStatus.VENCIDA, CertificationStatus.POR_VENCER):
+                results.append(
+                    CertificationValidityOut(
+                        id=cert.id,
+                        responder_id=cert.responder_id,
+                        skill_code=cert.skill_code,
+                        issued_at=cert.issued_at,
+                        expires_at=cert.expires_at,
+                        status=cert_status.value,
+                    )
+                )
+
+        return results

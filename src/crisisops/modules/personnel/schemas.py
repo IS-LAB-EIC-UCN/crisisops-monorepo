@@ -100,3 +100,14 @@ class CertificationResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+
+class CertificationValidityOut(BaseModel):
+    id: int
+    responder_id: int
+    skill_code: str
+    issued_at: datetime
+    expires_at: datetime
+    status: str
+
+    model_config = ConfigDict(from_attributes=True)
+
