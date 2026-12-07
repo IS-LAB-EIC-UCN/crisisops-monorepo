@@ -110,3 +110,29 @@ class PersonnelRepository:
             ~has_active_assignment,
         )
         return list(self.db.scalars(stmt).all())
+    
+
+    def get_responder(self, responder_id: int):
+        return self.db.get(Responder, responder_id)
+
+    def get_certifications(self, responder_id: int):
+        stmt = select(Certification).where(
+            Certification.responder_id == responder_id
+        ).order_by(Certification.id)
+
+        return list(self.db.scalars(stmt))
+
+    def get_certification(self, responder_id: int, certification_id: int):
+        stmt = select(Certification).where(
+            Certification.id == certification_id,
+            Certification.responder_id == responder_id
+        )
+
+        return self.db.scalars(stmt).first()
+
+    def save_certification(self, certification: Certification):
+        self.db.add(certification)
+        self.db.commit()
+        self.db.refresh(certification)
+
+        return certification

@@ -1,10 +1,17 @@
 from datetime import UTC, datetime
 
 from crisisops.core.exceptions import DomainError
-from crisisops.modules.personnel.models import PersonnelAssignment, Responder
+from crisisops.modules.personnel.models import Certification, PersonnelAssignment, Responder
 from crisisops.modules.personnel.repository import PersonnelRepository
-from crisisops.modules.personnel.schemas import AssignmentCreate
+from crisisops.modules.personnel.schemas import (
+    AssignmentCreate,
+    CertificationCreate,
+    CertificationUpdate,
+    _to_utc,
+)
 
+class PersonnelNotFoundError(DomainError):
+    """El brigadista o la certificación solicitados no existen."""
 
 class PersonnelService:
     """Casos de uso y reglas de negocio del módulo personnel."""
@@ -169,3 +176,57 @@ class PersonnelService:
                 missing_skills.append(skill)
 
         return missing_skills
+
+        # ---------- H07 (T7.1) ----------
+
+    def _assert_responder_exists(self, responder_id: int):
+        if self.repository.get_responder(responder_id) is None:
+            raise PersonnelNotFoundError(
+                f"No existe un brigadista con ID {responder_id}."
+            )
+
+    def list_certifications(self, responder_id: int):
+        self._assert_responder_exists(responder_id)
+
+        return self.repository.get_certifications(responder_id)
+
+    def create_certification(self, responder_id: int, data: CertificationCreate):
+        self._assert_responder_exists(responder_id)
+
+        if self.repository.get_skill(data.skill_code) is None:
+            raise DomainError(
+                f"No existe la competencia {data.skill_code}."
+            )
+
+        certification = Certification(
+            responder_id=responder_id,
+            skill_code=data.skill_code,
+            issued_at=_to_utc(data.issued_at),
+            expires_at=_to_utc(data.expires_at)
+        )
+
+        return self.repository.save_certification(certification)
+
+    def update_certification(
+        self,
+        responder_id: int,
+        certification_id: int,
+        data: CertificationUpdate
+    ):
+        self._assert_responder_exists(responder_id)
+
+        certification = self.repository.get_certification(
+            responder_id,
+            certification_id
+        )
+
+        if certification is None:
+            raise PersonnelNotFoundError(
+                f"No existe la certificación {certification_id} "
+                f"para el brigadista {responder_id}."
+            )
+
+        certification.issued_at = _to_utc(data.issued_at)
+        certification.expires_at = _to_utc(data.expires_at)
+
+        return self.repository.save_certification(certification)
