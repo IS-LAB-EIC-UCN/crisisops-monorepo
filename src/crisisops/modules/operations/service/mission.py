@@ -1,6 +1,7 @@
 from crisisops.modules.operations.exceptions import (
     CatalogUnavailable,
     InvalidCatalogItem,
+    InvalidMissionState,
     MissionNotFound,
 )
 from crisisops.modules.operations.models import (
@@ -18,6 +19,14 @@ from crisisops.modules.operations.schemas.requirement import (
 from crisisops.modules.operations.service.operation import OperationsService
 
 
+def validar_mision_editable(mission_id: int, status: MissionStatus) -> None:
+    """Después de PLANNED no se agregan requisitos (regla propia del equipo)."""
+    if status != MissionStatus.PLANNED:
+        raise InvalidMissionState(
+            f"La misión {mission_id} está {status.value}; solo se agregan requisitos en PLANNED."
+        )
+
+
 class MissionsService(OperationsService):
     """Casos de uso de misiones y requisitos (HU-02). Hereda constructor y get_operation."""
 
@@ -31,6 +40,8 @@ class MissionsService(OperationsService):
                 name=data.name,
                 priority=data.priority,
                 status=MissionStatus.PLANNED,
+                planned_start_at=data.planned_start_at,
+                planned_end_at=data.planned_end_at,
             )
             self.repository.commit()
         except Exception:
@@ -52,7 +63,8 @@ class MissionsService(OperationsService):
         data: RequirementCreate,
     ) -> MissionResourceRequirement | MissionPersonnelRequirement:
         """Agrega un requisito de recurso o personal validando los catálogos."""
-        self.get_mission(mission_id)
+        mission = self.get_mission(mission_id)
+        validar_mision_editable(mission_id, mission.status)
 
         try:
             if isinstance(data, ResourceRequirementCreate):
