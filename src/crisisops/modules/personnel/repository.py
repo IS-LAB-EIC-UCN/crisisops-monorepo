@@ -1,10 +1,13 @@
 from datetime import datetime
 
-from sqlalchemy import and_, exists, select
+from sqlalchemy import and_, exists, select, update
+
 
 from crisisops.modules.personnel.models import (
     AssignmentStatus,
     Certification,
+    MobilizationNotification,
+    MobilizationStatus,
     PersonnelAssignment,
     Responder,
     ResponderSkill,
@@ -136,3 +139,62 @@ class PersonnelRepository:
         self.db.refresh(certification)
 
         return certification
+
+
+    def create_mobilization_notification(
+        self, notification: MobilizationNotification
+    ) -> MobilizationNotification:
+
+        self.db.add(notification)
+        self.db.commit()
+        self.db.refresh(notification)
+
+        return notification
+
+    def record_mobilization_response(
+        self,
+        responder_id: int,
+        notification_id: int,
+        token: str,
+        response: MobilizationStatus,
+        moment: datetime,
+    ) -> MobilizationNotification | None:
+
+        filters = (
+            MobilizationNotification.id == notification_id,
+            MobilizationNotification.responder_id == responder_id,
+            MobilizationNotification.response_token == token,
+        )
+
+        stmt = (
+            update(MobilizationNotification)
+            .where(
+                *filters,
+                MobilizationNotification.status == MobilizationStatus.PENDING
+            )
+            .values(
+                status=response,
+                responded_at=moment
+            )
+        )
+
+        self.db.execute(stmt)
+        self.db.commit()
+
+        return self.db.scalars(
+            select(MobilizationNotification)
+            .where(*filters)
+            .execution_options(populate_existing=True)
+        ).first()
+
+    def get_mobilization_notifications(
+        self, mission_id: int
+    ) -> list[MobilizationNotification]:
+
+        stmt = (
+            select(MobilizationNotification)
+            .where(MobilizationNotification.mission_id == mission_id)
+            .order_by(MobilizationNotification.id)
+        )
+
+        return list(self.db.scalars(stmt))

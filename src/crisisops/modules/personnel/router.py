@@ -17,10 +17,15 @@ from crisisops.modules.personnel.schemas import (
     CertificationResponse,
     CertificationUpdate,
     EligibilityQuery,
+    MobilizationNotificationResponse,
+    MobilizationResponseCreate,
     ResponderOut,
 )
-from crisisops.modules.personnel.service import PersonnelNotFoundError, PersonnelService
-
+from crisisops.modules.personnel.service import (
+    MobilizationResponseConflictError,
+    PersonnelNotFoundError,
+    PersonnelService,
+)
 router = APIRouter(prefix="/personnel", tags=["Grupo C - Personal y brigadas"])
 
 def get_personnel_service(db: Session = Depends(get_db)) -> PersonnelService:  # noqa: B008
@@ -216,3 +221,45 @@ def update_responder_certification(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
         ) from e
+
+
+@router.patch(
+    "/responders/{responder_id}/notifications/{notification_id}/response",
+    response_model=MobilizationNotificationResponse,
+    summary="Confirmar o rechazar una alerta de movilización",
+)
+def respond_to_mobilization(
+    responder_id: int,
+    notification_id: int,
+    data: MobilizationResponseCreate,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+):
+    try:
+        return service.respond_to_mobilization(
+            responder_id,
+            notification_id,
+            data
+        )
+
+    except PersonnelNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e)
+        ) from e
+
+    except MobilizationResponseConflictError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e)
+        ) from e
+
+@router.get(
+    "/missions/{mission_id}/notifications",
+    response_model=list[MobilizationNotificationResponse],
+    summary="Consultar las respuestas de movilización de una misión",
+)
+def list_mobilization_notifications(
+    mission_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+):
+    return service.list_mobilization_notifications(mission_id)

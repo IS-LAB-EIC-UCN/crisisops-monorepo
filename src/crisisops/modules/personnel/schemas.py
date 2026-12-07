@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
+from crisisops.modules.personnel.models import MobilizationStatus
 
 def _to_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
@@ -130,3 +131,28 @@ class CertificationResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+
+class MobilizationResponseCreate(BaseModel):
+    response: Literal["CONFIRMED", "REJECTED"]
+
+    token: str = Field(
+        min_length=43,
+        max_length=43,
+        pattern=r"^[A-Za-z0-9_-]+$"
+    )
+
+
+class MobilizationNotificationResponse(BaseModel):
+    id: int
+    mission_id: int
+    responder_id: int
+    status: MobilizationStatus
+    created_at: datetime
+    responded_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("created_at", "responded_at")
+    @classmethod
+    def normalize_dates(cls, value: datetime | None) -> datetime | None:
+        return _to_utc(value) if value is not None else None

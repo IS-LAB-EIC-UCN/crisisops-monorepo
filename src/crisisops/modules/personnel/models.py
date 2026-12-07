@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import enum
 from datetime import datetime
+from secrets import token_urlsafe
 
 from sqlalchemy import (
     Boolean,
@@ -17,10 +18,12 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from crisisops.core.database import Base
+
 
 
 class Responder(Base):
@@ -116,3 +119,62 @@ class PersonnelAssignment(Base):
         if start >= end:
             raise ValueError("start debe ser anterior a end")
         return self.start_at < end and start < self.end_at
+
+class MobilizationStatus(enum.StrEnum):
+    PENDING = "PENDING"
+    CONFIRMED = "CONFIRMED"
+    REJECTED = "REJECTED"
+
+
+class MobilizationNotification(Base):
+    __tablename__ = "mobilization_notifications"
+
+    __table_args__ = (
+        CheckConstraint(
+            "(status = 'PENDING' AND responded_at IS NULL) OR "
+            "(status IN ('CONFIRMED', 'REJECTED') AND responded_at IS NOT NULL)",
+            name="ck_mobilization_response_date",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    mission_id: Mapped[int] = mapped_column(
+        Integer, nullable=False, index=True
+    )
+
+    responder_id: Mapped[int] = mapped_column(
+        ForeignKey("responders.id"),
+        nullable=False
+    )
+
+    response_token: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        unique=True,
+        default=lambda: token_urlsafe(32)
+    )
+
+    status: Mapped[MobilizationStatus] = mapped_column(
+        Enum(
+            MobilizationStatus,
+            native_enum=False,
+            create_constraint=True,
+            name="ck_mobilization_status",
+            length=10,
+        ),
+        nullable=False,
+        default=MobilizationStatus.PENDING,
+        server_default=MobilizationStatus.PENDING.value,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now()
+    )
+
+    responded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )

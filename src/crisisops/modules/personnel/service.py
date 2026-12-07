@@ -1,19 +1,29 @@
 from datetime import UTC, datetime
 
 from crisisops.core.exceptions import DomainError
-from crisisops.modules.personnel.models import Certification, PersonnelAssignment, Responder
+from crisisops.modules.personnel.models import (
+    Certification,
+    MobilizationNotification,
+    MobilizationStatus,
+    PersonnelAssignment,
+    Responder,
+)
 from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.schemas import (
     AssignmentCreate,
     CertificationCreate,
     CertificationUpdate,
+    MobilizationResponseCreate,
     _to_utc,
 )
 
 class PersonnelNotFoundError(DomainError):
     """El brigadista o la certificación solicitados no existen."""
 
-class PersonnelService:
+class MobilizationResponseConflictError(DomainError):
+    """La notificación ya fue respondida con otra decisión."""
+
+class PersonnelService: 
     """Casos de uso y reglas de negocio del módulo personnel."""
 
     def __init__(self, repository: PersonnelRepository):
@@ -230,3 +240,38 @@ class PersonnelService:
         certification.expires_at = _to_utc(data.expires_at)
 
         return self.repository.save_certification(certification)
+
+    def respond_to_mobilization(
+        self,
+        responder_id: int,
+        notification_id: int,
+        data: MobilizationResponseCreate,
+    ) -> MobilizationNotification:
+
+        response = MobilizationStatus(data.response)
+
+        notification = self.repository.record_mobilization_response(
+            responder_id=responder_id,
+            notification_id=notification_id,
+            token=data.token,
+            response=response,
+            moment=datetime.now(UTC),
+        )
+
+        if notification is None:
+            raise PersonnelNotFoundError(
+                "No existe una notificación válida para este brigadista."
+            )
+
+        if notification.status != response:
+            raise MobilizationResponseConflictError(
+                "La notificación ya fue respondida con otra decisión."
+            )
+
+        return notification
+
+    def list_mobilization_notifications(
+        self, mission_id: int
+    ) -> list[MobilizationNotification]:
+
+        return self.repository.get_mobilization_notifications(mission_id)
