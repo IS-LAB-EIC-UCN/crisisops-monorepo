@@ -1,4 +1,4 @@
-"""Verifica el contrato de respuesta de disponibilidad antes de crear el endpoint."""
+"""Pruebas del esquema de respuesta de disponibilidad de una misión (HU-03, #31)."""
 
 import pytest
 from pydantic import ValidationError
@@ -6,29 +6,32 @@ from pydantic import ValidationError
 from crisisops.modules.operations.schemas.availability import MissionAvailabilityResponse
 
 
-def test_availability_response_distinguishes_resource_and_personnel_requirements() -> None:
+def requisito_de_recurso(required_quantity: int, available_quantity: int) -> dict:
+    return {
+        "type": "RESOURCE",
+        "requirement_id": 11,
+        "resource_type": "VEHICULO",
+        "required_quantity": required_quantity,
+        "available_quantity": available_quantity,
+        "is_available": available_quantity >= required_quantity,
+    }
+
+
+def test_respuesta_distingue_requisitos_de_recurso_y_de_personal() -> None:
+    personal = {
+        "type": "PERSONNEL",
+        "requirement_id": 12,
+        "profile": "PARAMEDIC",
+        "required_quantity": 1,
+        "available_quantity": 1,
+        "is_available": True,
+    }
+
     response = MissionAvailabilityResponse.model_validate(
         {
             "mission_id": 7,
             "ready_to_reserve": False,
-            "requirements": [
-                {
-                    "type": "RESOURCE",
-                    "requirement_id": 11,
-                    "resource_type": "VEHICULO",
-                    "required_quantity": 2,
-                    "available_quantity": 1,
-                    "is_available": False,
-                },
-                {
-                    "type": "PERSONNEL",
-                    "requirement_id": 12,
-                    "profile": "PARAMEDIC",
-                    "required_quantity": 1,
-                    "available_quantity": 1,
-                    "is_available": True,
-                },
-            ],
+            "requirements": [requisito_de_recurso(2, 1), personal],
         }
     )
 
@@ -38,7 +41,7 @@ def test_availability_response_distinguishes_resource_and_personnel_requirements
     assert data["ready_to_reserve"] is False
 
 
-def test_availability_response_explains_a_mission_without_requirements() -> None:
+def test_respuesta_explica_una_mision_sin_requisitos() -> None:
     response = MissionAvailabilityResponse(
         mission_id=7,
         ready_to_reserve=False,
@@ -49,21 +52,19 @@ def test_availability_response_explains_a_mission_without_requirements() -> None
     assert response.reason == "La misión no tiene requisitos."
 
 
-def test_availability_response_rejects_negative_available_quantity() -> None:
+@pytest.mark.parametrize(
+    ("required_quantity", "available_quantity"),
+    [
+        (1, -1),
+        (0, 1),
+    ],
+)
+def test_respuesta_rechaza_cantidades_invalidas(required_quantity, available_quantity) -> None:
+    data = {
+        "mission_id": 7,
+        "ready_to_reserve": False,
+        "requirements": [requisito_de_recurso(required_quantity, available_quantity)],
+    }
+
     with pytest.raises(ValidationError):
-        MissionAvailabilityResponse.model_validate(
-            {
-                "mission_id": 7,
-                "ready_to_reserve": False,
-                "requirements": [
-                    {
-                        "type": "RESOURCE",
-                        "requirement_id": 11,
-                        "resource_type": "VEHICULO",
-                        "required_quantity": 1,
-                        "available_quantity": -1,
-                        "is_available": False,
-                    }
-                ],
-            }
-        )
+        MissionAvailabilityResponse.model_validate(data)
