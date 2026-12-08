@@ -44,3 +44,13 @@ class MissionSummaryResponse(BaseModel):
 class MissionResponse(MissionSummaryResponse):
     resource_requirements: list[MissionResourceRequirementResponse] = Field(default_factory=list)
     personnel_requirements: list[MissionPersonnelRequirementResponse] = Field(default_factory=list)
+
+
+class MissionPriorityUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    priority: Priority
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class MissionCancel(BaseModel):
+    reason: str | None = None

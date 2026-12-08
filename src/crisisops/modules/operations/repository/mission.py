@@ -100,4 +100,3 @@ class MissionsRepository(OperationsRepository):
         self.db.flush()
         self.db.refresh(requirement)
         return requirement
-

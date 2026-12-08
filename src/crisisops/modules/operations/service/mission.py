@@ -32,9 +32,8 @@ class MissionsService(OperationsService):
 
     def create_mission(self, operation_id: int, data: MissionCreate) -> Mission:
         """Crea una misión en estado PLANNED si existe la operación."""
-        self.get_operation(operation_id)
-
         try:
+            self.get_operation(operation_id)
             mission = self.repository.create_mission(
                 operation_id=operation_id,
                 name=data.name,
@@ -42,6 +41,12 @@ class MissionsService(OperationsService):
                 status=MissionStatus.PLANNED,
                 planned_start_at=data.planned_start_at,
                 planned_end_at=data.planned_end_at,
+            )
+            self.repository.add_log(
+                operation_id,
+                "MISSION_CREATED",
+                mission_id=mission.id,
+                new_status=MissionStatus.PLANNED.value,
             )
             self.repository.commit()
         except Exception:
@@ -117,6 +122,9 @@ class MissionsService(OperationsService):
             else:
                 raise InvalidCatalogItem("Tipo de requisito no soportado.")
 
+            self.repository.add_log(
+                mission.operation_id, "MISSION_REQUIREMENT_ADDED", mission_id=mission_id
+            )
             self.repository.commit()
         except Exception:
             self.repository.rollback()
