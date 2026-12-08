@@ -19,6 +19,7 @@ from crisisops.modules.operations.integrations import (
 from crisisops.modules.operations.repository.assignment import AssignmentsRepository
 from crisisops.modules.operations.repository.mission import MissionsRepository
 from crisisops.modules.operations.repository.operation import OperationsRepository
+from crisisops.modules.operations.service.lifecycle import MissionLifecycleService
 from crisisops.modules.operations.service.mission import MissionsService
 from crisisops.modules.operations.service.operation import OperationsService
 from crisisops.modules.operations.service.reservation import ReservationService
@@ -65,6 +66,14 @@ def get_reservation_service(
     )
 
 
+def get_lifecycle_service(
+    db: Annotated[Session, Depends(get_db)],
+) -> MissionLifecycleService:
+    """Cambios de estado de una misión (HU-05)."""
+    return MissionLifecycleService(AssignmentsRepository(db))
+
+
 ServiceDEP = Annotated[OperationsService, Depends(get_operations_service)]
 MissionsServiceDEP = Annotated[MissionsService, Depends(get_missions_service)]
 ReservationServiceDEP = Annotated[ReservationService, Depends(get_reservation_service)]
+LifecycleServiceDEP = Annotated[MissionLifecycleService, Depends(get_lifecycle_service)]

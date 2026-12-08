@@ -1,6 +1,5 @@
-from collections.abc import Iterable
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
@@ -8,13 +7,6 @@ from crisisops.modules.operations.models import AssignmentStatus
 from crisisops.modules.operations.schemas.assignment import (
     PersonnelAssignmentRead,
     ResourceAssignmentRead,
-)
-
-ACTIVE_ASSIGNMENT_STATUSES = frozenset(
-    {
-        AssignmentStatus.RESERVED,
-        AssignmentStatus.CONFIRMED,
-    }
 )
 
 
@@ -63,36 +55,21 @@ class PersonnelRequirementResponse(BaseModel):
 RequirementResponse = ResourceRequirementResponse | PersonnelRequirementResponse
 
 
-def _filter_active_assignments(assignments: Iterable[object] | None) -> list[object]:
-    """Mantiene solo asignaciones activas (RESERVED o CONFIRMED), excluyendo RELEASED."""
-    active: list[object] = []
-    for assignment in assignments or []:
-        status = (
-            assignment.get("status")
-            if isinstance(assignment, dict)
-            else getattr(assignment, "status", None)
-        )
-        if getattr(status, "value", status) in ACTIVE_ASSIGNMENT_STATUSES:
-            active.append(assignment)
-    return active
-
-
 class _MissionRequirementResponse(BaseModel):
-    """Base común para requisitos con asignaciones activas y cobertura."""
+    """Base común para requisitos con asignaciones activas y cobertura (HU-09)."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     mission_id: int
     quantity: int
-    assignments: list[Any] = Field(default_factory=list)
+    assignments: list = Field(default_factory=list)
 
     @field_validator("assignments", mode="before")
     @classmethod
-    def keep_active_assignments(
-        cls, assignments: Iterable[object] | None
-    ) -> list[object]:
-        return _filter_active_assignments(assignments)
+    def keep_active_assignments(cls, assignments: list) -> list:
+        """Muestra solo las asignaciones RESERVED o CONFIRMED; las RELEASED no cuentan."""
+        return [a for a in assignments if a.status != AssignmentStatus.RELEASED]
 
     @computed_field
     @property
