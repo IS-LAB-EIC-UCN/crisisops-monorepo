@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
 from crisisops.modules.operations.integrations import (
+    confirm_assignment_in_group_c,
     create_assignment_in_group_c,
+    deploy_resource_in_group_b,
     get_available_resources_from_group_b,
     get_eligible_responders_from_group_c,
     get_emergency_status_from_group_a,
@@ -15,10 +17,13 @@ from crisisops.modules.operations.integrations import (
     release_assignment_in_group_c,
     release_resource_in_group_b,
     reserve_resource_in_group_b,
+    undo_confirm_assignment_in_group_c,
+    undo_deploy_resource_in_group_b,
 )
 from crisisops.modules.operations.repository.assignment import AssignmentsRepository
 from crisisops.modules.operations.repository.mission import MissionsRepository
 from crisisops.modules.operations.repository.operation import OperationsRepository
+from crisisops.modules.operations.service.dispatch import DispatchService
 from crisisops.modules.operations.service.lifecycle import MissionLifecycleService
 from crisisops.modules.operations.service.mission import MissionsService
 from crisisops.modules.operations.service.operation import OperationsService
@@ -73,7 +78,19 @@ def get_lifecycle_service(
     return MissionLifecycleService(AssignmentsRepository(db))
 
 
+def get_dispatch_service(db: Annotated[Session, Depends(get_db)]) -> DispatchService:
+    return DispatchService(
+        AssignmentsRepository(db),
+        partial(get_emergency_status_from_group_a, db),
+        deploy_resource_in_group_b,
+        undo_deploy_resource_in_group_b,
+        confirm_assignment_in_group_c,
+        undo_confirm_assignment_in_group_c,
+    )
+
+
 ServiceDEP = Annotated[OperationsService, Depends(get_operations_service)]
 MissionsServiceDEP = Annotated[MissionsService, Depends(get_missions_service)]
 ReservationServiceDEP = Annotated[ReservationService, Depends(get_reservation_service)]
 LifecycleServiceDEP = Annotated[MissionLifecycleService, Depends(get_lifecycle_service)]
+DispatchServiceDEP = Annotated[DispatchService, Depends(get_dispatch_service)]

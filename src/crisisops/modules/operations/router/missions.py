@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.operations.dependencies import (
+    DispatchServiceDEP,
     LifecycleServiceDEP,
     MissionsServiceDEP,
     ReservationServiceDEP,
@@ -145,4 +146,18 @@ def prepare_mission(
             detail=str(error),
         ) from error
 
+    return MissionResponse.model_validate(mission)
+
+
+@router.post(
+    "/missions/{mission_id}/dispatch",
+    response_model=MissionResponse,
+    responses={409: {"description": "Estado inválido o confirmación rechazada."},
+               503: {"description": "Grupo B o C no responde."}},
+)
+def dispatch_mission(mission_id: int, service: DispatchServiceDEP) -> MissionResponse:
+    try:
+        mission = service.dispatch(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
     return MissionResponse.model_validate(mission)
