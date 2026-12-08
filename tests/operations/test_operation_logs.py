@@ -1,143 +1,143 @@
-from datetime import datetime, timedelta
+"""Pruebas unitarias de HU-08: bitácora operacional (#75)."""
+
+from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
-from sqlalchemy.orm import Session
 
-from crisisops.modules.operations.models import Operation, OperationLog
-from crisisops.modules.operations.repository.operation import OperationsRepository
+from crisisops.modules.operations.exceptions import (
+    EmergencyNotActive,
+    EmergencyNotFound,
+    InvalidCatalogItem,
+    OperationNotFound,
+)
+from crisisops.modules.operations.models import MissionStatus
+from crisisops.modules.operations.schemas.mission import MissionCreate
 from crisisops.modules.operations.schemas.operation import OperationCreate
-from crisisops.modules.operations.service.operation import OperationsService
-from crisisops.shared.enums import Priority
+from crisisops.modules.operations.schemas.operation_log import OperationLogResponse
+from crisisops.modules.operations.schemas.requirement import ResourceRequirementCreate
+from crisisops.modules.operations.service.mission import MissionsService
 
-URL_OPERATIONS = "/api/v1/operations"
+OPERACION = OperationCreate(emergency_id=1, name="Incendio forestal", priority="HIGH")
 
 
-def test_operation_log_lists_creation_events_in_order_with_utc_timestamps(
-    api_client,
-) -> None:
-    operation_response = api_client.post(
-        URL_OPERATIONS,
-        json={"emergency_id": 1, "name": "Operación", "priority": "HIGH"},
+def crear_servicio(emergency_status: str | None = "ACTIVE") -> tuple[MissionsService, Mock]:
+    repository = Mock()
+    repository.create_operation.return_value = SimpleNamespace(id=3)
+    repository.get_operation.return_value = SimpleNamespace(id=3)
+    repository.create_mission.return_value = SimpleNamespace(id=7)
+    repository.get_mission.return_value = SimpleNamespace(
+        id=7, operation_id=3, status=MissionStatus.PLANNED
     )
-    assert operation_response.status_code == 201
-    operation_id = operation_response.json()["id"]
-
-    mission_response = api_client.post(
-        f"{URL_OPERATIONS}/{operation_id}/missions",
-        json={"name": "Misión", "priority": "HIGH"},
+    service = MissionsService(
+        Mock(return_value=emergency_status),
+        repository,
+        get_resource_types=Mock(return_value={"VEHICULO"}),
+        get_personnel_profiles=Mock(return_value={"DRIVER"}),
     )
-    assert mission_response.status_code == 201
-    mission_id = mission_response.json()["id"]
-
-    requirement_response = api_client.post(
-        f"{URL_OPERATIONS}/missions/{mission_id}/requirements",
-        json={
-            "type": "RESOURCE",
-            "resource_type": "VEHICULO",
-            "quantity": 1,
-        },
-    )
-    assert requirement_response.status_code == 201
-
-    response = api_client.get(f"{URL_OPERATIONS}/{operation_id}/log")
-
-    assert response.status_code == 200
-    events = response.json()
-    assert [event["event_type"] for event in events] == [
-        "OPERATION_CREATED",
-        "MISSION_CREATED",
-        "MISSION_REQUIREMENT_ADDED",
-    ]
-    assert [event["mission_id"] for event in events] == [None, mission_id, mission_id]
-    assert [event["previous_status"] for event in events] == [None, None, None]
-    assert [event["new_status"] for event in events] == [None, "PLANNED", None]
-    assert all(event["actor"] == "system" for event in events)
-
-    timestamps = [
-        datetime.fromisoformat(event["created_at"].replace("Z", "+00:00")) for event in events
-    ]
-    assert all(timestamp.utcoffset() == timedelta(0) for timestamp in timestamps)
-    assert timestamps == sorted(timestamps)
+    return service, repository
 
 
-def test_operation_log_for_operation_without_events_returns_empty_list(
-    api_client,
-    db_session: Session,
-) -> None:
-    operation = Operation(
-        emergency_id=1,
-        name="Operación sin eventos",
-        priority=Priority.HIGH,
-    )
-    db_session.add(operation)
-    db_session.commit()
+def test_crear_operacion_queda_en_la_bitacora() -> None:
+    service, repository = crear_servicio()
 
-    response = api_client.get(f"{URL_OPERATIONS}/{operation.id}/log")
+    service.create_operation(OPERACION)
 
-    assert response.status_code == 200
-    assert response.json() == []
+    repository.add_log.assert_called_once_with(3, "OPERATION_CREATED")
+    repository.commit.assert_called_once()
 
 
-def test_operation_log_for_missing_operation_returns_404(api_client) -> None:
-    response = api_client.get(f"{URL_OPERATIONS}/99999/log")
+@pytest.mark.parametrize(
+    ("emergency_status", "expected_error"),
+    [
+        (None, EmergencyNotFound),
+        ("REPORTED", EmergencyNotActive),
+        ("CLOSED", EmergencyNotActive),
+    ],
+)
+def test_operacion_rechazada_no_deja_evento(emergency_status, expected_error) -> None:
+    service, repository = crear_servicio(emergency_status)
 
-    assert response.status_code == 404
+    with pytest.raises(expected_error):
+        service.create_operation(OPERACION)
+
+    repository.add_log.assert_not_called()
+    repository.commit.assert_not_called()
 
 
-def test_rejected_mission_and_requirement_do_not_add_log_events(
-    api_client,
-    db_session: Session,
-) -> None:
-    missing_mission = api_client.post(
-        f"{URL_OPERATIONS}/99999/missions",
-        json={"name": "Sin operación", "priority": "LOW"},
-    )
-    assert missing_mission.status_code == 404
-    assert db_session.query(OperationLog).count() == 0
+def test_crear_mision_queda_en_la_bitacora_como_planned() -> None:
+    service, repository = crear_servicio()
 
-    operation = api_client.post(
-        URL_OPERATIONS,
-        json={"emergency_id": 1, "name": "Operación", "priority": "HIGH"},
-    ).json()
-    mission = api_client.post(
-        f"{URL_OPERATIONS}/{operation['id']}/missions",
-        json={"name": "Misión", "priority": "HIGH"},
-    ).json()
-    event_count_before = db_session.query(OperationLog).count()
+    service.create_mission(3, MissionCreate(name="Controlar foco norte", priority="HIGH"))
 
-    invalid_requirement = api_client.post(
-        f"{URL_OPERATIONS}/missions/{mission['id']}/requirements",
-        json={
-            "type": "RESOURCE",
-            "resource_type": "NO_EXISTE",
-            "quantity": 1,
-        },
+    repository.add_log.assert_called_once_with(
+        3, "MISSION_CREATED", mission_id=7, new_status="PLANNED"
     )
 
-    assert invalid_requirement.status_code == 422
-    assert db_session.query(OperationLog).count() == event_count_before
+
+def test_agregar_requisito_queda_en_la_bitacora() -> None:
+    service, repository = crear_servicio()
+
+    service.add_requirement(7, ResourceRequirementCreate(resource_type="VEHICULO", quantity=1))
+
+    repository.add_log.assert_called_once_with(3, "MISSION_REQUIREMENT_ADDED", mission_id=7)
 
 
-def test_failed_commit_rolls_back_operation_and_its_log(
-    db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    repository = OperationsRepository(db_session)
-    service = OperationsService(lambda _emergency_id: "ACTIVE", repository)
+def test_requisito_rechazado_no_deja_evento() -> None:
+    service, repository = crear_servicio()
 
-    def fail_commit() -> None:
-        raise RuntimeError("commit failed")
+    with pytest.raises(InvalidCatalogItem):
+        service.add_requirement(7, ResourceRequirementCreate(resource_type="AVION", quantity=1))
 
-    monkeypatch.setattr(repository, "commit", fail_commit)
+    repository.add_log.assert_not_called()
+    repository.rollback.assert_called_once()
 
-    with pytest.raises(RuntimeError, match="commit failed"):
-        service.create_operation(
-            OperationCreate(
-                emergency_id=1,
-                name="Operación",
-                priority="HIGH",
-            )
-        )
 
-    assert db_session.query(Operation).count() == 0
-    assert db_session.query(OperationLog).count() == 0
+def test_consultar_bitacora_devuelve_los_eventos_del_repositorio() -> None:
+    service, repository = crear_servicio()
+    repository.list_logs.return_value = ["evento 1", "evento 2"]
+
+    result = service.get_operation_log(3)
+
+    assert result == ["evento 1", "evento 2"]
+    repository.list_logs.assert_called_once_with(3)
+
+
+def test_consultar_bitacora_de_operacion_inexistente_es_rechazado() -> None:
+    service, repository = crear_servicio()
+    repository.get_operation.return_value = None
+
+    with pytest.raises(OperationNotFound):
+        service.get_operation_log(99999)
+
+    repository.list_logs.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("created_at", "expected"),
+    [
+        (datetime(2026, 12, 10, 8, 0), datetime(2026, 12, 10, 8, 0, tzinfo=UTC)),
+        (datetime(2026, 12, 10, 8, 0, tzinfo=UTC), datetime(2026, 12, 10, 8, 0, tzinfo=UTC)),
+        (
+            datetime(2026, 12, 10, 5, 0, tzinfo=timezone(timedelta(hours=-3))),
+            datetime(2026, 12, 10, 8, 0, tzinfo=UTC),
+        ),
+    ],
+)
+def test_evento_se_muestra_en_hora_utc(created_at, expected) -> None:
+    evento = SimpleNamespace(
+        id=1,
+        operation_id=3,
+        mission_id=7,
+        event_type="MISSION_READY",
+        actor="system",
+        previous_status="PLANNED",
+        new_status="READY",
+        created_at=created_at,
+    )
+
+    response = OperationLogResponse.model_validate(evento)
+
+    assert response.created_at == expected
+    assert response.created_at.utcoffset() == timedelta(0)

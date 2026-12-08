@@ -1,6 +1,7 @@
 from crisisops.modules.operations.exceptions import (
     CatalogUnavailable,
     InvalidCatalogItem,
+    InvalidMissionState,
     MissionNotFound,
 )
 from crisisops.modules.operations.models import (
@@ -18,6 +19,14 @@ from crisisops.modules.operations.schemas.requirement import (
 from crisisops.modules.operations.service.operation import OperationsService
 
 
+def validar_mision_editable(mission_id: int, status: MissionStatus) -> None:
+    """Después de PLANNED no se agregan requisitos (regla propia del equipo)."""
+    if status != MissionStatus.PLANNED:
+        raise InvalidMissionState(
+            f"La misión {mission_id} está {status.value}; solo se agregan requisitos en PLANNED."
+        )
+
+
 class MissionsService(OperationsService):
     """Casos de uso de misiones y requisitos (HU-02). Hereda constructor y get_operation."""
 
@@ -30,12 +39,14 @@ class MissionsService(OperationsService):
                 name=data.name,
                 priority=data.priority,
                 status=MissionStatus.PLANNED,
+                planned_start_at=data.planned_start_at,
+                planned_end_at=data.planned_end_at,
             )
-            self._record_log(
-                operation_id=operation_id,
+            self.repository.add_log(
+                operation_id,
+                "MISSION_CREATED",
                 mission_id=mission.id,
-                event_type="MISSION_CREATED",
-                new_status=mission.status.value,
+                new_status=MissionStatus.PLANNED.value,
             )
             self.repository.commit()
         except Exception:
@@ -57,8 +68,10 @@ class MissionsService(OperationsService):
         data: RequirementCreate,
     ) -> MissionResourceRequirement | MissionPersonnelRequirement:
         """Agrega un requisito de recurso o personal validando los catálogos."""
+        mission = self.get_mission(mission_id)
+        validar_mision_editable(mission_id, mission.status)
+
         try:
-            mission = self.get_mission(mission_id)
             if isinstance(data, ResourceRequirementCreate):
                 try:
                     valid_resource_types = self._get_resource_types()
@@ -100,10 +113,8 @@ class MissionsService(OperationsService):
             else:
                 raise InvalidCatalogItem("Tipo de requisito no soportado.")
 
-            self._record_log(
-                operation_id=mission.operation_id,
-                mission_id=mission_id,
-                event_type="MISSION_REQUIREMENT_ADDED",
+            self.repository.add_log(
+                mission.operation_id, "MISSION_REQUIREMENT_ADDED", mission_id=mission_id
             )
             self.repository.commit()
         except Exception:
