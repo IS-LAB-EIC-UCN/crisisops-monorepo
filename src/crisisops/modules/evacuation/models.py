@@ -91,35 +91,6 @@ class Shelter(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
-    zones: Mapped[list["EvacuationZone"]] = relationship(
-        "EvacuationZone",
-        back_populates="order",
-        cascade="all, delete-orphan",
-        order_by="EvacuationZone.id",
-    )
-
-
-class EvacuationZone(Base):
-    """Zonas evacuadas asociadas a una orden de evacuación (HU-05)."""
-
-    __tablename__ = "evacuation_zones"
-    __table_args__ = (
-        UniqueConstraint(
-            "evacuation_order_id",
-            "zone_name",
-            name="uq_evacuation_zones_order_zone",
-        ),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    evacuation_order_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("evacuation_orders.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    zone_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-    order: Mapped[EvacuationOrder] = relationship("EvacuationOrder", back_populates="zones")
 
 
 class PeopleMovement(Base):
