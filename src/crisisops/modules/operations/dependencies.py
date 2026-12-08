@@ -28,6 +28,7 @@ from crisisops.modules.operations.service.dispatch import DispatchService
 from crisisops.modules.operations.service.lifecycle import MissionLifecycleService
 from crisisops.modules.operations.service.mission import MissionsService
 from crisisops.modules.operations.service.operation import OperationsService
+from crisisops.modules.operations.service.readjustment import MissionReadjustmentService
 from crisisops.modules.operations.service.reservation import ReservationService
 
 
@@ -98,9 +99,21 @@ def get_closure_service(db: Annotated[Session, Depends(get_db)]) -> MissionClosu
     )
 
 
+def get_readjustment_service(
+    db: Annotated[Session, Depends(get_db)],
+) -> MissionReadjustmentService:
+    """Reajuste de misiones (HU-10)."""
+    return MissionReadjustmentService(
+        AssignmentsRepository(db),
+        release_resource_in_group_b,
+        release_assignment_in_group_c,
+    )
+
+
 ServiceDEP = Annotated[OperationsService, Depends(get_operations_service)]
 MissionsServiceDEP = Annotated[MissionsService, Depends(get_missions_service)]
 ReservationServiceDEP = Annotated[ReservationService, Depends(get_reservation_service)]
 LifecycleServiceDEP = Annotated[MissionLifecycleService, Depends(get_lifecycle_service)]
 DispatchServiceDEP = Annotated[DispatchService, Depends(get_dispatch_service)]
 ClosureServiceDEP = Annotated[MissionClosureService, Depends(get_closure_service)]
+ReadjustmentServiceDEP = Annotated[MissionReadjustmentService, Depends(get_readjustment_service)]

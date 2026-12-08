@@ -101,3 +101,15 @@ class CancellationReasonRequired(DomainError):
     """Cancelar una misión DISPATCHED o IN_PROGRESS exige un motivo."""
 
     status_code = 422
+
+
+class AssignmentNotFound(DomainError):
+    """La asignación no existe o pertenece a otra misión."""
+
+    status_code = 404
+
+
+class AssignmentAlreadyReleased(DomainError):
+    """La asignación ya había sido liberada."""
+
+    status_code = 409

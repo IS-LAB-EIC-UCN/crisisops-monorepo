@@ -6,6 +6,7 @@ from crisisops.modules.operations.dependencies import (
     DispatchServiceDEP,
     LifecycleServiceDEP,
     MissionsServiceDEP,
+    ReadjustmentServiceDEP,
     ReservationServiceDEP,
 )
 from crisisops.modules.operations.models import MissionResourceRequirement
@@ -13,6 +14,7 @@ from crisisops.modules.operations.schemas.assignment import AssignmentResponse
 from crisisops.modules.operations.schemas.mission import (
     MissionCancel,
     MissionCreate,
+    MissionPriorityUpdate,
     MissionResponse,
 )
 from crisisops.modules.operations.schemas.requirement import (
@@ -21,6 +23,7 @@ from crisisops.modules.operations.schemas.requirement import (
     RequirementResponse,
     ResourceRequirementResponse,
 )
+from crisisops.modules.operations.service.readjustment import AssignmentKind
 
 router = APIRouter(prefix="/operations", tags=["Grupo D - Operaciones y despacho"])
 
@@ -192,6 +195,45 @@ def start_mission(mission_id: int, service: ClosureServiceDEP) -> MissionRespons
 def complete_mission(mission_id: int, service: ClosureServiceDEP) -> MissionResponse:
     try:
         mission = service.complete(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.patch(
+    "/missions/{mission_id}/priority",
+    response_model=MissionResponse,
+    responses={
+        404: {"description": "Misión no encontrada."},
+        409: {"description": "La misión ya está terminada."},
+    },
+    summary="Cambiar la prioridad de una misión indicando el motivo",
+)
+def change_mission_priority(
+    mission_id: int, payload: MissionPriorityUpdate, service: ReadjustmentServiceDEP
+) -> MissionResponse:
+    try:
+        mission = service.change_priority(mission_id, payload.priority)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.post(
+    "/missions/{mission_id}/assignments/{kind}/{assignment_id}/release",
+    response_model=MissionResponse,
+    responses={
+        404: {"description": "Misión o asignación no encontrada."},
+        409: {"description": "El estado no permite liberar la asignación."},
+        503: {"description": "Grupo B o C no responde."},
+    },
+    summary="Liberar una asignación de una misión PLANNED o READY",
+)
+def release_mission_assignment(
+    mission_id: int, kind: AssignmentKind, assignment_id: int, service: ReadjustmentServiceDEP
+) -> MissionResponse:
+    try:
+        mission = service.release_assignment(mission_id, kind, assignment_id)
     except DomainError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
     return MissionResponse.model_validate(mission)
