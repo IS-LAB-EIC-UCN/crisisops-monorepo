@@ -14,11 +14,16 @@ from crisisops.core.database import Base, get_db
 from crisisops.main import app
 from crisisops.modules.emergencies.enums import EmergencyStatus, EmergencyType
 from crisisops.modules.emergencies.models import Emergency
-from crisisops.modules.operations.models import Operation, OperationLog
+from crisisops.modules.operations.models import Mission, Operation, OperationLog
 
 URL = "/api/v1/operations"
 PAYLOAD = {"emergency_id": 1, "name": "Evacuación del edificio", "priority": "HIGH"}
-INTEGRATION_TABLES = [Emergency.__table__, Operation.__table__, OperationLog.__table__]
+INTEGRATION_TABLES = [
+    Emergency.__table__,
+    Operation.__table__,
+    Mission.__table__,
+    OperationLog.__table__,
+]
 
 
 @pytest.fixture()

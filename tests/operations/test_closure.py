@@ -32,6 +32,7 @@ def crear_servicio(status: MissionStatus, release_personnel: Mock) -> tuple:
     )
     mission = SimpleNamespace(
         id=7,
+        operation_id=3,
         status=status,
         resource_requirements=[SimpleNamespace(assignments=[vehiculo, vehiculo_liberado])],
         personnel_requirements=[SimpleNamespace(assignments=[conductor])],
@@ -162,4 +163,27 @@ def test_grupo_c_sin_respuesta_deja_la_mision_como_estaba(accion, status, group_
         AssignmentStatus.CONFIRMED,
     ]
     repository.rollback.assert_called_once()
+    repository.add_log.assert_not_called()
     repository.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("accion", "argumentos", "status", "evento", "nuevo"),
+    [
+        ("cancel", [], MissionStatus.PLANNED, "MISSION_CANCELLED", "CANCELLED"),
+        ("cancel", [], MissionStatus.READY, "MISSION_CANCELLED", "CANCELLED"),
+        ("cancel", ["Clima adverso"], MissionStatus.DISPATCHED, "MISSION_CANCELLED", "CANCELLED"),
+        ("start", [], MissionStatus.DISPATCHED, "MISSION_STARTED", "IN_PROGRESS"),
+        ("complete", [], MissionStatus.IN_PROGRESS, "MISSION_COMPLETED", "COMPLETED"),
+    ],
+)
+def test_cada_cambio_de_estado_queda_en_la_bitacora(
+    accion, argumentos, status, evento, nuevo
+) -> None:
+    service, repository, _, _ = crear_servicio(status, Mock())
+
+    getattr(service, accion)(7, *argumentos)
+
+    repository.add_log.assert_called_once_with(
+        3, evento, mission_id=7, previous_status=status.value, new_status=nuevo
+    )

@@ -13,7 +13,6 @@ from crisisops.modules.operations.exceptions import (
 )
 from crisisops.modules.operations.models import AssignmentStatus, Mission, MissionStatus
 from crisisops.modules.operations.repository.assignment import AssignmentsRepository
-from crisisops.modules.operations.repository.operation_log import OperationLogsRepository
 from crisisops.shared.enums import Priority
 
 AssignmentKind = Literal["resource", "personnel"]
@@ -48,14 +47,12 @@ class MissionReadjustmentService:
         self.repository = repository
         self.release_resource = release_resource
         self.release_personnel = release_personnel
-        self.logs = OperationLogsRepository(repository.db)
 
     def _log(self, mission: Mission, event_type: str, previous: str, new: str) -> None:
-        self.logs.create_log(
-            operation_id=mission.operation_id,
+        self.repository.add_log(
+            mission.operation_id,
+            event_type,
             mission_id=mission.id,
-            event_type=event_type,
-            actor="system",
             previous_status=previous,
             new_status=new,
         )
@@ -66,7 +63,7 @@ class MissionReadjustmentService:
         try:
             previous = mission.priority
             mission.priority = priority
-            self._log(mission, "PRIORITY_CHANGED", previous.value, priority.value)
+            self._log(mission, "MISSION_PRIORITY_CHANGED", previous.value, priority.value)
             self.repository.commit()
         except Exception:
             self.repository.rollback()
@@ -97,17 +94,16 @@ class MissionReadjustmentService:
             assignment.released_at = datetime.now(UTC)
             self._log(
                 mission,
-                f"{kind.upper()}_ASSIGNMENT_RELEASED",
+                f"MISSION_{kind.upper()}_RELEASED",
                 previous.value,
                 AssignmentStatus.RELEASED.value,
             )
-            # La sesión no hace autoflush: sin esto la cobertura contaría la liberada.
-            self.repository.db.flush()
+            # add_log hace flush, así la cobertura ya no cuenta la asignación liberada.
             if mission.status == MissionStatus.READY and not self._covered(mission):
                 mission.status = MissionStatus.PLANNED
                 self._log(
                     mission,
-                    "MISSION_STATUS_CHANGED",
+                    "MISSION_BACK_TO_PLANNED",
                     MissionStatus.READY.value,
                     MissionStatus.PLANNED.value,
                 )

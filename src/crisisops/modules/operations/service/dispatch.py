@@ -76,6 +76,13 @@ class DispatchService:
                 confirmed.append((external_id, undo))
                 assignment.status = AssignmentStatus.CONFIRMED
             mission.status = MissionStatus.DISPATCHED
+            self.repository.add_log(
+                mission.operation_id,
+                "MISSION_DISPATCHED",
+                mission_id=mission.id,
+                previous_status=MissionStatus.READY.value,
+                new_status=MissionStatus.DISPATCHED.value,
+            )
             self.repository.commit()
         except Exception:
             self._undo(confirmed)

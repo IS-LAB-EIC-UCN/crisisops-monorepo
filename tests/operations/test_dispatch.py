@@ -27,6 +27,7 @@ def crear_servicio(
     )
     mission = SimpleNamespace(
         id=7,
+        operation_id=3,
         status=MissionStatus.READY,
         operation=SimpleNamespace(emergency_id=1),
         resource_requirements=[SimpleNamespace(assignments=[vehiculo])],
@@ -85,6 +86,9 @@ def test_despachar_confirma_vehiculo_y_conductor_y_deja_la_mision_dispatched() -
     ]
     confirm_resource.assert_called_once_with(11)
     confirm_personnel.assert_called_once_with(33)
+    repository.add_log.assert_called_once_with(
+        3, "MISSION_DISPATCHED", mission_id=7, previous_status="READY", new_status="DISPATCHED"
+    )
     repository.commit.assert_called_once()
 
 
@@ -109,6 +113,7 @@ def test_falla_en_grupo_c_revierte_el_vehiculo_y_no_guarda_nada(
 
     undo_resource.assert_called_once_with(11)
     repository.rollback.assert_called_once()
+    repository.add_log.assert_not_called()
     repository.commit.assert_not_called()
 
 

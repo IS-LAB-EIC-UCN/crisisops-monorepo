@@ -44,14 +44,13 @@ def crear_servicio(status: MissionStatus, release_resource: Mock | None = None) 
         [] if asignacion.status == AssignmentStatus.RELEASED else [asignacion]
     )
     service = MissionReadjustmentService(repository, release_resource or Mock(), Mock())
-    service.logs = Mock()
     return service, repository, mission, asignacion
 
 
-def eventos(service) -> list[tuple]:
+def eventos(repository: Mock) -> list[tuple]:
     return [
-        (c.kwargs["event_type"], c.kwargs["previous_status"], c.kwargs["new_status"])
-        for c in service.logs.create_log.call_args_list
+        (c.args[1], c.kwargs["previous_status"], c.kwargs["new_status"])
+        for c in repository.add_log.call_args_list
     ]
 
 
@@ -88,7 +87,7 @@ def test_cambiar_prioridad_registra_la_anterior_y_la_nueva() -> None:
     result = service.change_priority(7, Priority.CRITICAL)
 
     assert result.priority == Priority.CRITICAL
-    assert eventos(service) == [("PRIORITY_CHANGED", "LOW", "CRITICAL")]
+    assert eventos(repository) == [("MISSION_PRIORITY_CHANGED", "LOW", "CRITICAL")]
     repository.commit.assert_called_once()
 
 
@@ -101,9 +100,9 @@ def test_liberar_en_ready_devuelve_la_mision_a_planned() -> None:
     assert mission.status == MissionStatus.PLANNED
     assert asignacion.status == AssignmentStatus.RELEASED
     release_resource.assert_called_once_with(11)
-    assert eventos(service) == [
-        ("RESOURCE_ASSIGNMENT_RELEASED", "RESERVED", "RELEASED"),
-        ("MISSION_STATUS_CHANGED", "READY", "PLANNED"),
+    assert eventos(repository) == [
+        ("MISSION_RESOURCE_RELEASED", "RESERVED", "RELEASED"),
+        ("MISSION_BACK_TO_PLANNED", "READY", "PLANNED"),
     ]
     repository.commit.assert_called_once()
 
@@ -134,6 +133,43 @@ def test_grupo_b_sin_respuesta_no_cambia_nada() -> None:
 
     assert mission.status == MissionStatus.READY
     assert asignacion.status == AssignmentStatus.RESERVED
-    assert eventos(service) == []
+    repository.add_log.assert_not_called()
     repository.commit.assert_not_called()
     repository.rollback.assert_called_once()
+
+
+def test_liberar_en_planned_deja_la_mision_en_planned() -> None:
+    service, repository, mission, asignacion = crear_servicio(MissionStatus.PLANNED)
+
+    service.release_assignment(7, "resource", 5)
+
+    assert mission.status == MissionStatus.PLANNED
+    assert asignacion.status == AssignmentStatus.RELEASED
+    assert eventos(repository) == [("MISSION_RESOURCE_RELEASED", "RESERVED", "RELEASED")]
+
+
+def test_liberar_personal_avisa_a_grupo_c_con_su_asignacion() -> None:
+    service, repository, _, _ = crear_servicio(MissionStatus.PLANNED)
+    conductor = SimpleNamespace(
+        external_ref="33",
+        status=AssignmentStatus.CONFIRMED,
+        released_at=None,
+        requirement=SimpleNamespace(mission_id=7),
+    )
+    repository.get_personnel_assignment.return_value = conductor
+
+    service.release_assignment(7, "personnel", 8)
+
+    service.release_personnel.assert_called_once_with(33)
+    assert conductor.status == AssignmentStatus.RELEASED
+    assert eventos(repository) == [("MISSION_PERSONNEL_RELEASED", "CONFIRMED", "RELEASED")]
+
+
+def test_no_libera_asignacion_inexistente() -> None:
+    service, repository, _, _ = crear_servicio(MissionStatus.READY)
+    repository.get_resource_assignment.return_value = None
+
+    with pytest.raises(AssignmentNotFound):
+        service.release_assignment(7, "resource", 5)
+
+    repository.add_log.assert_not_called()
