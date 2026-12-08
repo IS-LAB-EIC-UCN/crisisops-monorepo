@@ -1,3 +1,5 @@
+import time
+
 URL = "/api/v1/emergencies"
 
 REPORT = {
@@ -65,3 +67,24 @@ def test_history_rejects_an_inverted_range(client):
 
 def test_history_of_a_missing_emergency_is_404(client):
     assert client.get(f"{URL}/999999/history").status_code == 404
+
+def test_history_response_time_for_95_percent_of_requests(client):
+    emergency_id = _evolve(client)
+    history_url = f"{URL}/{emergency_id}/history"
+
+    elapsed_seconds = []
+    for _ in range(100):
+        started_at = time.perf_counter()
+        response = client.get(history_url)
+        elapsed_seconds.append(time.perf_counter() - started_at)
+        assert response.status_code == 200, response.text
+
+    within_three_seconds = sum(
+        elapsed <= 3.0
+        for elapsed in elapsed_seconds
+    )
+
+    assert within_three_seconds >= 95, (
+        f"Solo {within_three_seconds} de 100 consultas al historial "
+        "respondieron en menos de 3 segundos."
+    )
