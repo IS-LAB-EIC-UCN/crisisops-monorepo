@@ -32,9 +32,8 @@ class MissionsService(OperationsService):
 
     def create_mission(self, operation_id: int, data: MissionCreate) -> Mission:
         """Crea una misión en estado PLANNED si existe la operación."""
-        self.get_operation(operation_id)
-
         try:
+            self.get_operation(operation_id)
             mission = self.repository.create_mission(
                 operation_id=operation_id,
                 name=data.name,
@@ -42,6 +41,12 @@ class MissionsService(OperationsService):
                 status=MissionStatus.PLANNED,
                 planned_start_at=data.planned_start_at,
                 planned_end_at=data.planned_end_at,
+            )
+            self._record_log(
+                operation_id=operation_id,
+                mission_id=mission.id,
+                event_type="MISSION_CREATED",
+                new_status=mission.status.value,
             )
             self.repository.commit()
         except Exception:
@@ -63,10 +68,9 @@ class MissionsService(OperationsService):
         data: RequirementCreate,
     ) -> MissionResourceRequirement | MissionPersonnelRequirement:
         """Agrega un requisito de recurso o personal validando los catálogos."""
-        mission = self.get_mission(mission_id)
-        validar_mision_editable(mission_id, mission.status)
-
         try:
+            mission = self.get_mission(mission_id)
+            validar_mision_editable(mission_id, mission.status)
             if isinstance(data, ResourceRequirementCreate):
                 try:
                     valid_resource_types = self._get_resource_types()
@@ -108,6 +112,11 @@ class MissionsService(OperationsService):
             else:
                 raise InvalidCatalogItem("Tipo de requisito no soportado.")
 
+            self._record_log(
+                operation_id=mission.operation_id,
+                mission_id=mission_id,
+                event_type="MISSION_REQUIREMENT_ADDED",
+            )
             self.repository.commit()
         except Exception:
             self.repository.rollback()

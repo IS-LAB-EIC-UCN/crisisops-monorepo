@@ -18,6 +18,7 @@ from crisisops.modules.operations.models import (
     MissionResourceAssignment,
     MissionResourceRequirement,
     Operation,
+    OperationLog,
 )
 from crisisops.modules.operations.repository.mission import MissionsRepository
 from crisisops.modules.operations.repository.operation import OperationsRepository
@@ -32,6 +33,7 @@ OPERATIONS_TABLES = [
     MissionPersonnelRequirement.__table__,
     MissionResourceAssignment.__table__,
     MissionPersonnelAssignment.__table__,
+    OperationLog.__table__,
 ]
 
 # Estados de emergencia simulados de Grupo A. None = la emergencia no existe.
