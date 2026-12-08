@@ -77,3 +77,19 @@ class MissionRequirementsNotCovered(DomainError):
     """La misión no tiene todos sus requisitos cubiertos."""
 
     status_code = 409
+
+
+class ConfirmationRejected(DomainError):
+    status_code = 409
+
+
+class ConfirmationUnavailable(DomainError):
+    status_code = 503
+
+
+class ReleaseUnavailable(DomainError):
+    status_code = 503
+
+
+class CancellationReasonRequired(DomainError):
+    status_code = 422

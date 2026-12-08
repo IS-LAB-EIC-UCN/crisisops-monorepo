@@ -41,3 +41,7 @@ class MissionResponse(BaseModel):
     created_at: datetime
     resource_requirements: list[ResourceRequirementResponse] = []
     personnel_requirements: list[PersonnelRequirementResponse] = []
+
+
+class MissionCancel(BaseModel):
+    reason: str | None = None

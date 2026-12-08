@@ -2,13 +2,19 @@ from fastapi import APIRouter, HTTPException, status
 
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.operations.dependencies import (
+    ClosureServiceDEP,
+    DispatchServiceDEP,
     LifecycleServiceDEP,
     MissionsServiceDEP,
     ReservationServiceDEP,
 )
 from crisisops.modules.operations.models import MissionResourceRequirement
 from crisisops.modules.operations.schemas.assignment import AssignmentResponse
-from crisisops.modules.operations.schemas.mission import MissionCreate, MissionResponse
+from crisisops.modules.operations.schemas.mission import (
+    MissionCancel,
+    MissionCreate,
+    MissionResponse,
+)
 from crisisops.modules.operations.schemas.requirement import (
     PersonnelRequirementResponse,
     RequirementCreate,
@@ -145,4 +151,47 @@ def prepare_mission(
             detail=str(error),
         ) from error
 
+    return MissionResponse.model_validate(mission)
+
+
+@router.post(
+    "/missions/{mission_id}/dispatch",
+    response_model=MissionResponse,
+    responses={409: {"description": "Estado inválido o confirmación rechazada."},
+               503: {"description": "Grupo B o C no responde."}},
+)
+def dispatch_mission(mission_id: int, service: DispatchServiceDEP) -> MissionResponse:
+    try:
+        mission = service.dispatch(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.post("/missions/{mission_id}/cancel", response_model=MissionResponse)
+def cancel_mission(
+    mission_id: int, service: ClosureServiceDEP, payload: MissionCancel | None = None
+) -> MissionResponse:
+    try:
+        mission = service.cancel(mission_id, payload.reason if payload else None)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.post("/missions/{mission_id}/start", response_model=MissionResponse)
+def start_mission(mission_id: int, service: ClosureServiceDEP) -> MissionResponse:
+    try:
+        mission = service.start(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.post("/missions/{mission_id}/complete", response_model=MissionResponse)
+def complete_mission(mission_id: int, service: ClosureServiceDEP) -> MissionResponse:
+    try:
+        mission = service.complete(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
     return MissionResponse.model_validate(mission)

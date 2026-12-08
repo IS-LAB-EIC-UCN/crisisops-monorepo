@@ -11,6 +11,7 @@ nombre, los parámetros y lo que devuelve no cambian.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import count
 
@@ -66,6 +67,29 @@ def get_emergency_status_from_group_a(db: Session, emergency_id: int) -> str | N
 # Grupo B: recursos
 
 
+@dataclass
+class SimulatedConfirmation:
+    """Fallas configurables para probar el contrato simulado de B o C."""
+
+    rejected_ids: set[int] = field(default_factory=set)
+    unavailable_ids: set[int] = field(default_factory=set)
+    confirmed_ids: set[int] = field(default_factory=set)
+
+    def confirm(self, item_id: int) -> None:
+        if item_id in self.unavailable_ids:
+            raise ConnectionError(f"Reserva {item_id} no disponible")
+        if item_id in self.rejected_ids:
+            raise ValueError(f"Reserva {item_id} rechazada")
+        self.confirmed_ids.add(item_id)
+
+    def undo(self, item_id: int) -> None:
+        self.confirmed_ids.discard(item_id)
+
+
+resource_confirmation = SimulatedConfirmation()
+personnel_confirmation = SimulatedConfirmation()
+
+
 def get_resource_types_from_group_b() -> set[str]:
     """Real: tipos de recurso de Grupo B (`ResourceType`)."""
     return {tipo.value for tipo in ResourceType}
@@ -85,7 +109,12 @@ def reserve_resource_in_group_b(resource_id: int) -> None:
 
 def deploy_resource_in_group_b(resource_id: int) -> None:
     """Simulado: Grupo B acepta el despliegue (RESERVED -> DEPLOYED)."""
-    return None
+    resource_confirmation.confirm(resource_id)
+
+
+def undo_deploy_resource_in_group_b(resource_id: int) -> None:
+    """Simulado: revierte DEPLOYED a RESERVED si el despacho falla."""
+    resource_confirmation.undo(resource_id)
 
 
 def release_resource_in_group_b(resource_id: int) -> None:
@@ -131,7 +160,12 @@ def create_assignment_in_group_c(
 
 def confirm_assignment_in_group_c(assignment_id: int) -> None:
     """Simulado: Grupo C confirma la asignación (RESERVED -> ACTIVE)."""
-    return None
+    personnel_confirmation.confirm(assignment_id)
+
+
+def undo_confirm_assignment_in_group_c(assignment_id: int) -> None:
+    """Simulado: revierte ACTIVE a RESERVED si el despacho falla."""
+    personnel_confirmation.undo(assignment_id)
 
 
 def release_assignment_in_group_c(assignment_id: int) -> None:
