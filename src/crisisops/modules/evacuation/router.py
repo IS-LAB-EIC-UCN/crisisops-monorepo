@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
@@ -6,16 +7,22 @@ from sqlalchemy.orm import Session
 from crisisops.core.database import get_db
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
+    GrupoANoDisponible,
     OcupacionInconsistente,
+    OrdenEvacuacionNoEditable,
+    OrdenEvacuacionNoEncontrada,
     RefugioNoEncontrado,
     RefugioNoHabilitado,
     RefugioSinCupos,
     SalidaYaRegistrada,
+    ZonaNoAfectada,
 )
+from crisisops.modules.evacuation.integrations import get_affected_zones_from_group_a
 from crisisops.modules.evacuation.models import EvacuationStatus
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
+    EvacuationZoneRepository,
     SalidaRepository,
     SituacionRepository,
 )
@@ -24,7 +31,9 @@ from crisisops.modules.evacuation.schemas import (
     AdmisionOut,
     EstadoRefugioIn,
     EstadoRefugioOut,
+    EvacuationOrderDetailOut,
     EvacuationOut,
+    EvacuationZonesIn,
     SalidaIn,
     SalidaOut,
     SituacionRefugioOut,
@@ -32,6 +41,7 @@ from crisisops.modules.evacuation.schemas import (
 from crisisops.modules.evacuation.service import (
     AdmisionService,
     EstadoRefugioService,
+    EvacuationZoneService,
     SalidaService,
     SituacionService,
 )
@@ -91,6 +101,24 @@ def get_admision_service(db: Annotated[Session, Depends(get_db)]) -> AdmisionSer
 
 def get_estado_refugio_service(db: Annotated[Session, Depends(get_db)]) -> EstadoRefugioService:
     return EstadoRefugioService(EstadoRefugioRepository(db))
+
+
+def get_affected_zones_provider(
+    db: Annotated[Session, Depends(get_db)],
+) -> Callable[[str], set[str]]:
+    return lambda emergency_id: get_affected_zones_from_group_a(db, emergency_id)
+
+
+def get_evacuation_zone_service(
+    db: Annotated[Session, Depends(get_db)],
+    affected_zones_provider: Annotated[
+        Callable[[str], set[str]], Depends(get_affected_zones_provider)
+    ],
+) -> EvacuationZoneService:
+    return EvacuationZoneService(
+        repository=EvacuationZoneRepository(db),
+        get_affected_zones=affected_zones_provider,
+    )
 
 
 @router.post(
@@ -162,4 +190,54 @@ def cambiar_estado_refugio(
     try:
         return service.cambiar_estado(refugio_id=refugio_id, nuevo_estado=datos.status)
     except RefugioNoEncontrado as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+
+
+@router.post(
+    "/evacuations/{orden_id}/zones",
+    response_model=EvacuationOrderDetailOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Asociar zonas evacuadas a una orden de evacuación (HU-05)",
+    responses={
+        404: {"description": "Orden de evacuación no encontrada"},
+        409: {
+            "description": (
+                "La orden está cerrada (LIFTED/CANCELLED) o alguna zona no está entre las "
+                "zonas afectadas de la emergencia según el Grupo A"
+            )
+        },
+        503: {"description": "Servicio de zonas afectadas (Grupo A) no disponible"},
+    },
+)
+def asociar_zonas_evacuacion(
+    orden_id: Annotated[int, Path(gt=0, description="ID de la orden de evacuación")],
+    datos: EvacuationZonesIn,
+    service: Annotated[EvacuationZoneService, Depends(get_evacuation_zone_service)],
+) -> EvacuationOrderDetailOut:
+    try:
+        return service.asociar_zonas(orden_id=orden_id, zonas=datos.zones)
+    except OrdenEvacuacionNoEncontrada as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except (OrdenEvacuacionNoEditable, ZonaNoAfectada) as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except GrupoANoDisponible as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
+        ) from error
+
+
+@router.get(
+    "/evacuations/{orden_id}",
+    response_model=EvacuationOrderDetailOut,
+    status_code=status.HTTP_200_OK,
+    summary="Consultar una orden de evacuación y sus zonas asociadas (HU-05)",
+    responses={404: {"description": "Orden de evacuación no encontrada"}},
+)
+def obtener_orden_evacuacion(
+    orden_id: Annotated[int, Path(gt=0, description="ID de la orden de evacuación")],
+    service: Annotated[EvacuationZoneService, Depends(get_evacuation_zone_service)],
+) -> EvacuationOrderDetailOut:
+    try:
+        return service.obtener_orden(orden_id=orden_id)
+    except OrdenEvacuacionNoEncontrada as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error

@@ -1,10 +1,11 @@
 from datetime import datetime
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from crisisops.modules.evacuation.models import (
     EvacuationOrder,
+    EvacuationZone,
     PeopleMovement,
     Shelter,
     ShelterAdmission,
@@ -104,6 +105,47 @@ class EstadoRefugioRepository:
     def get_refugio_bloqueado(self, refugio_id: int) -> Shelter | None:
         stmt = select(Shelter).where(Shelter.id == refugio_id).with_for_update()
         return self.db.scalars(stmt).first()
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class EvacuationZoneRepository:
+    """Persistencia para asociar y consultar zonas evacuadas de una orden (HU-05)."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden_bloqueada(self, orden_id: int) -> EvacuationOrder | None:
+        stmt = select(EvacuationOrder).where(EvacuationOrder.id == orden_id).with_for_update()
+        return self.db.scalars(stmt).first()
+
+    def get_orden_con_zonas(self, orden_id: int) -> EvacuationOrder | None:
+        stmt = (
+            select(EvacuationOrder)
+            .options(selectinload(EvacuationOrder.zones))
+            .where(EvacuationOrder.id == orden_id)
+        )
+        return self.db.scalars(stmt).first()
+
+    def get_zonas_de_orden(self, orden_id: int) -> list[EvacuationZone]:
+        stmt = (
+            select(EvacuationZone)
+            .where(EvacuationZone.evacuation_order_id == orden_id)
+            .order_by(EvacuationZone.id)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def agregar_zonas(self, orden_id: int, zonas: list[str]) -> list[EvacuationZone]:
+        nuevas = [
+            EvacuationZone(evacuation_order_id=orden_id, zone_name=zona) for zona in zonas
+        ]
+        self.db.add_all(nuevas)
+        self.db.flush()
+        return nuevas
 
     def confirmar(self) -> None:
         self.db.commit()

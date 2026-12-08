@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from crisisops.modules.evacuation.models import EvacuationStatus, ShelterStatus
 
@@ -88,3 +88,46 @@ class EstadoRefugioOut(BaseModel):
     ocupacion_actual: int
     capacidad: int
     cupos_disponibles: int
+
+
+class EvacuationZoneOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    evacuation_order_id: int
+    zone_name: str
+    created_at: datetime
+
+
+class EvacuationZonesIn(BaseModel):
+    zones: list[str] = Field(
+        min_length=1,
+        description="Lista de nombres o códigos de zonas a asociar a la orden de evacuación.",
+    )
+
+    @field_validator("zones")
+    @classmethod
+    def validate_zones_non_empty(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for item in value:
+            stripped = item.strip()
+            if not stripped:
+                raise ValueError("Cada zona debe ser un texto no vacío.")
+            if len(stripped) > 100:
+                raise ValueError("Cada zona no puede superar los 100 caracteres.")
+            if stripped not in cleaned:
+                cleaned.append(stripped)
+        if not cleaned:
+            raise ValueError("Debe enviar al menos una zona.")
+        return cleaned
+
+
+class EvacuationOrderDetailOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    emergency_id: str
+    status: EvacuationStatus
+    people_in_motion: int
+    updated_at: datetime
+    zones: list[EvacuationZoneOut]

@@ -1,14 +1,19 @@
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
+    GrupoANoDisponible,
     OcupacionInconsistente,
+    OrdenEvacuacionNoEditable,
+    OrdenEvacuacionNoEncontrada,
     RefugioNoEncontrado,
     RefugioNoHabilitado,
     RefugioSinCupos,
     SalidaYaRegistrada,
+    ZonaNoAfectada,
 )
 from crisisops.modules.evacuation.models import (
     AdmissionStatus,
@@ -19,12 +24,14 @@ from crisisops.modules.evacuation.models import (
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
+    EvacuationZoneRepository,
     SalidaRepository,
     SituacionRepository,
 )
 from crisisops.modules.evacuation.schemas import (
     AdmisionOut,
     EstadoRefugioOut,
+    EvacuationOrderDetailOut,
     EvacuationOut,
     MovimientoPersonasOut,
     SalidaOut,
@@ -32,6 +39,7 @@ from crisisops.modules.evacuation.schemas import (
 )
 
 ESTADOS_SIN_INGRESOS = (ShelterStatus.PLANNED.value, ShelterStatus.CLOSED.value)
+ESTADOS_ORDEN_EDITABLE = (EvacuationStatus.DRAFT.value, EvacuationStatus.ISSUED.value)
 
 
 class SituacionService:
@@ -249,3 +257,65 @@ class EstadoRefugioService:
             capacidad=refugio.capacity,
             cupos_disponibles=max(0, refugio.capacity - refugio.current_occupancy),
         )
+
+
+class EvacuationZoneService:
+    """HU-05: asociar y consultar zonas evacuadas de una orden."""
+
+    def __init__(
+        self,
+        repository: EvacuationZoneRepository,
+        get_affected_zones: Callable[[str], set[str]] | None = None,
+    ) -> None:
+        self.repository = repository
+        self.get_affected_zones = get_affected_zones
+
+    def asociar_zonas(self, orden_id: int, zonas: list[str]) -> EvacuationOrderDetailOut:
+        """Asocia zonas evacuadas a una orden en estado DRAFT o ISSUED.
+
+        Todas las zonas deben pertenecer a las zonas afectadas de la emergencia según
+        Grupo A; si alguna no pertenece o la orden está cerrada, revierte y responde error.
+        """
+        try:
+            orden = self.repository.get_orden_bloqueada(orden_id)
+            if orden is None:
+                raise OrdenEvacuacionNoEncontrada(orden_id)
+
+            if orden.status not in ESTADOS_ORDEN_EDITABLE:
+                raise OrdenEvacuacionNoEditable(orden_id, orden.status)
+
+            if self.get_affected_zones is None:
+                raise GrupoANoDisponible(
+                    "No hay proveedor configurado para consultar zonas afectadas en Grupo A."
+                )
+
+            try:
+                zonas_afectadas = self.get_affected_zones(orden.emergency_id)
+            except (ConnectionError, TimeoutError) as error:
+                raise GrupoANoDisponible(str(error)) from error
+
+            zonas_no_afectadas = [zona for zona in zonas if zona not in zonas_afectadas]
+            if zonas_no_afectadas:
+                raise ZonaNoAfectada(orden.emergency_id, zonas_no_afectadas)
+
+            existentes = {z.zone_name for z in self.repository.get_zonas_de_orden(orden_id)}
+            nuevas = [zona for zona in zonas if zona not in existentes]
+            if nuevas:
+                self.repository.agregar_zonas(orden_id, nuevas)
+
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        orden_actualizada = self.repository.get_orden_con_zonas(orden_id)
+        if orden_actualizada is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        return EvacuationOrderDetailOut.model_validate(orden_actualizada)
+
+    def obtener_orden(self, orden_id: int) -> EvacuationOrderDetailOut:
+        """Consulta una orden de evacuación con su fase actual y sus zonas asociadas."""
+        orden = self.repository.get_orden_con_zonas(orden_id)
+        if orden is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        return EvacuationOrderDetailOut.model_validate(orden)
