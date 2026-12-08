@@ -48,6 +48,15 @@ class MissionsService(OperationsService):
             raise MissionNotFound(f"La misión {mission_id} no existe.")
         return mission
 
+    def list_missions(
+        self,
+        operation_id: int,
+        status: MissionStatus | None = None,
+    ) -> list[Mission]:
+        """Lista las misiones de una operación, filtrando opcionalmente por estado."""
+        self.get_operation(operation_id)
+        return self.repository.list_missions_for_operation(operation_id, status)
+
     def add_requirement(
         self,
         mission_id: int,

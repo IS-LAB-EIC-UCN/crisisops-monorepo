@@ -45,11 +45,27 @@ class MissionsRepository(OperationsRepository):
             select(Mission)
             .where(Mission.id == mission_id)
             .options(
-                selectinload(Mission.resource_requirements),
-                selectinload(Mission.personnel_requirements),
+                selectinload(Mission.resource_requirements).selectinload(
+                    MissionResourceRequirement.assignments
+                ),
+                selectinload(Mission.personnel_requirements).selectinload(
+                    MissionPersonnelRequirement.assignments
+                ),
             )
         )
         return self.db.scalars(statement).one_or_none()
+
+    def list_missions_for_operation(
+        self,
+        operation_id: int,
+        status: MissionStatus | None = None,
+    ) -> list[Mission]:
+        """Lista las misiones de una operación, opcionalmente filtradas por estado."""
+        statement = select(Mission).where(Mission.operation_id == operation_id)
+        if status is not None:
+            statement = statement.where(Mission.status == status)
+        statement = statement.order_by(Mission.id)
+        return list(self.db.scalars(statement))
 
     # HU-02: requisitos
 
@@ -84,3 +100,4 @@ class MissionsRepository(OperationsRepository):
         self.db.flush()
         self.db.refresh(requirement)
         return requirement
+

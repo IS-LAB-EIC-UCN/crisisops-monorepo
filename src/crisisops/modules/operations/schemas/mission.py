@@ -4,8 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from crisisops.modules.operations.models import MissionStatus
 from crisisops.modules.operations.schemas.requirement import (
-    PersonnelRequirementResponse,
-    ResourceRequirementResponse,
+    MissionPersonnelRequirementResponse,
+    MissionResourceRequirementResponse,
 )
 from crisisops.shared.enums import Priority
 
@@ -29,7 +29,7 @@ class MissionCreate(BaseModel):
         return self
 
 
-class MissionResponse(BaseModel):
+class MissionSummaryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     operation_id: int
@@ -39,5 +39,8 @@ class MissionResponse(BaseModel):
     planned_start_at: datetime | None = None
     planned_end_at: datetime | None = None
     created_at: datetime
-    resource_requirements: list[ResourceRequirementResponse] = []
-    personnel_requirements: list[PersonnelRequirementResponse] = []
+
+
+class MissionResponse(MissionSummaryResponse):
+    resource_requirements: list[MissionResourceRequirementResponse] = Field(default_factory=list)
+    personnel_requirements: list[MissionPersonnelRequirementResponse] = Field(default_factory=list)

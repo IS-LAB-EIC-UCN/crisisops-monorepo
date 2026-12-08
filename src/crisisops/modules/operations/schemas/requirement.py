@@ -1,7 +1,21 @@
+from collections.abc import Iterable
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from crisisops.modules.operations.models import AssignmentStatus
+from crisisops.modules.operations.schemas.assignment import (
+    PersonnelAssignmentRead,
+    ResourceAssignmentRead,
+)
+
+ACTIVE_ASSIGNMENT_STATUSES = frozenset(
+    {
+        AssignmentStatus.RESERVED,
+        AssignmentStatus.CONFIRMED,
+    }
+)
 
 
 class RequirementType(StrEnum):
@@ -47,3 +61,50 @@ class PersonnelRequirementResponse(BaseModel):
 
 
 RequirementResponse = ResourceRequirementResponse | PersonnelRequirementResponse
+
+
+def _filter_active_assignments(assignments: Iterable[object] | None) -> list[object]:
+    """Mantiene solo asignaciones activas (RESERVED o CONFIRMED), excluyendo RELEASED."""
+    active: list[object] = []
+    for assignment in assignments or []:
+        status = (
+            assignment.get("status")
+            if isinstance(assignment, dict)
+            else getattr(assignment, "status", None)
+        )
+        if getattr(status, "value", status) in ACTIVE_ASSIGNMENT_STATUSES:
+            active.append(assignment)
+    return active
+
+
+class _MissionRequirementResponse(BaseModel):
+    """Base común para requisitos con asignaciones activas y cobertura."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    mission_id: int
+    quantity: int
+    assignments: list[Any] = Field(default_factory=list)
+
+    @field_validator("assignments", mode="before")
+    @classmethod
+    def keep_active_assignments(
+        cls, assignments: Iterable[object] | None
+    ) -> list[object]:
+        return _filter_active_assignments(assignments)
+
+    @computed_field
+    @property
+    def covered(self) -> bool:
+        return len(self.assignments) >= self.quantity
+
+
+class MissionResourceRequirementResponse(_MissionRequirementResponse):
+    resource_type: str
+    assignments: list[ResourceAssignmentRead] = Field(default_factory=list)
+
+
+class MissionPersonnelRequirementResponse(_MissionRequirementResponse):
+    profile: str
+    assignments: list[PersonnelAssignmentRead] = Field(default_factory=list)
