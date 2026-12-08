@@ -135,3 +135,46 @@ class ShelterAdmission(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     departed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AlertType(StrEnum):
+    EVACUATION = "EVACUATION"
+    WARNING = "WARNING"
+    INFORMATION = "INFORMATION"
+    ALL_CLEAR = "ALL_CLEAR"
+
+
+class AlertAudience(StrEnum):
+    CITIZENS = "CITIZENS"
+    RESPONDERS = "RESPONDERS"
+    SHELTERS = "SHELTERS"
+    ALL = "ALL"
+
+
+class AlertStatus(StrEnum):
+    SIMULATED = "SIMULATED"
+    REGISTERED = "REGISTERED"
+    CANCELLED = "CANCELLED"
+
+
+class Alert(Base):
+    """Alertas simuladas asociadas a una orden de evacuación (HU-12)."""
+
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    evacuation_order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("evacuation_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    alert_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    audience: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default=AlertStatus.SIMULATED.value
+    )
+    message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    channel: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="INTERNAL_INBOX"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

@@ -72,3 +72,16 @@ class ZonaNoAfectada(DomainError):
 class GrupoANoDisponible(DomainError):
     def __init__(self, detalle: str) -> None:
         super().__init__(detalle)
+
+
+class AlertaNoEncontrada(DomainError):
+    def __init__(self, alerta_id: int) -> None:
+        super().__init__(f"Alerta con id {alerta_id} no encontrada.")
+
+
+class AlertaAllClearOrdenActiva(DomainError):
+    def __init__(self, orden_id: int) -> None:
+        super().__init__(
+            f"No se puede emitir una alerta ALL_CLEAR porque la orden de evacuación "
+            f"{orden_id} sigue en estado ACTIVE."
+        )

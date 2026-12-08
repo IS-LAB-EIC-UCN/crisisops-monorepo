@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 from crisisops.core.database import get_db
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
+    AlertaAllClearOrdenActiva,
+    AlertaNoEncontrada,
     GrupoANoDisponible,
     OcupacionInconsistente,
     OrdenEvacuacionNoEditable,
@@ -21,6 +23,7 @@ from crisisops.modules.evacuation.integrations import get_affected_zones_from_gr
 from crisisops.modules.evacuation.models import EvacuationStatus
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
+    AlertRepository,
     EstadoRefugioRepository,
     EvacuationZoneRepository,
     SalidaRepository,
@@ -29,6 +32,8 @@ from crisisops.modules.evacuation.repository import (
 from crisisops.modules.evacuation.schemas import (
     AdmisionIn,
     AdmisionOut,
+    AlertIn,
+    AlertOut,
     EstadoRefugioIn,
     EstadoRefugioOut,
     EvacuationOrderDetailOut,
@@ -40,6 +45,7 @@ from crisisops.modules.evacuation.schemas import (
 )
 from crisisops.modules.evacuation.service import (
     AdmisionService,
+    AlertService,
     EstadoRefugioService,
     EvacuationZoneService,
     SalidaService,
@@ -119,6 +125,10 @@ def get_evacuation_zone_service(
         repository=EvacuationZoneRepository(db),
         get_affected_zones=affected_zones_provider,
     )
+
+
+def get_alert_service(db: Annotated[Session, Depends(get_db)]) -> AlertService:
+    return AlertService(AlertRepository(db))
 
 
 @router.post(
@@ -240,4 +250,48 @@ def obtener_orden_evacuacion(
     try:
         return service.obtener_orden(orden_id=orden_id)
     except OrdenEvacuacionNoEncontrada as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+
+
+@router.post(
+    "/alerts",
+    response_model=AlertOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Emitir una alerta simulada asociada a una orden de evacuación (HU-12)",
+    responses={
+        404: {"description": "Orden de evacuación no encontrada"},
+        409: {"description": "No se puede emitir ALL_CLEAR mientras la orden siga ACTIVE"},
+    },
+)
+def emitir_alerta_simulada(
+    datos: AlertIn,
+    service: Annotated[AlertService, Depends(get_alert_service)],
+) -> AlertOut:
+    try:
+        return service.emitir_alerta(
+            orden_id=datos.evacuation_order_id,
+            tipo=datos.alert_type,
+            audiencia=datos.audience,
+            mensaje=datos.message,
+        )
+    except OrdenEvacuacionNoEncontrada as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except AlertaAllClearOrdenActiva as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.get(
+    "/alerts/{alerta_id}",
+    response_model=AlertOut,
+    status_code=status.HTTP_200_OK,
+    summary="Consultar una alerta simulada por ID (HU-12)",
+    responses={404: {"description": "Alerta no encontrada"}},
+)
+def obtener_alerta_simulada(
+    alerta_id: Annotated[int, Path(gt=0, description="ID de la alerta")],
+    service: Annotated[AlertService, Depends(get_alert_service)],
+) -> AlertOut:
+    try:
+        return service.obtener_alerta(alerta_id=alerta_id)
+    except AlertaNoEncontrada as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error

@@ -4,6 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from crisisops.modules.evacuation.models import (
+    Alert,
+    AlertAudience,
+    AlertStatus,
+    AlertType,
     EvacuationOrder,
     EvacuationZone,
     PeopleMovement,
@@ -147,6 +151,46 @@ class EvacuationZoneRepository:
         self.db.add_all(nuevas)
         self.db.flush()
         return nuevas
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class AlertRepository:
+    """Persistencia de alertas simuladas en bandeja interna (HU-12)."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden(self, orden_id: int) -> EvacuationOrder | None:
+        return self.db.get(EvacuationOrder, orden_id)
+
+    def get_alerta(self, alerta_id: int) -> Alert | None:
+        return self.db.get(Alert, alerta_id)
+
+    def crear_alerta(
+        self,
+        orden_id: int,
+        tipo: AlertType,
+        audiencia: AlertAudience,
+        estado: AlertStatus,
+        channel: str,
+        mensaje: str | None,
+    ) -> Alert:
+        alerta = Alert(
+            evacuation_order_id=orden_id,
+            alert_type=tipo.value,
+            audience=audiencia.value,
+            status=estado.value,
+            channel=channel,
+            message=mensaje,
+        )
+        self.db.add(alerta)
+        self.db.flush()
+        return alerta
 
     def confirmar(self) -> None:
         self.db.commit()

@@ -3,7 +3,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from crisisops.modules.evacuation.models import EvacuationStatus, ShelterStatus
+from crisisops.modules.evacuation.models import (
+    AlertAudience,
+    AlertStatus,
+    AlertType,
+    EvacuationStatus,
+    ShelterStatus,
+)
 
 
 class EvacuationOut(BaseModel):
@@ -131,3 +137,23 @@ class EvacuationOrderDetailOut(BaseModel):
     people_in_motion: int
     updated_at: datetime
     zones: list[EvacuationZoneOut]
+
+
+class AlertIn(BaseModel):
+    evacuation_order_id: int = Field(gt=0)
+    alert_type: AlertType
+    audience: AlertAudience
+    message: str | None = Field(default=None, max_length=500)
+
+
+class AlertOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    evacuation_order_id: int
+    alert_type: AlertType
+    audience: AlertAudience
+    status: AlertStatus
+    message: str | None
+    channel: str
+    created_at: datetime

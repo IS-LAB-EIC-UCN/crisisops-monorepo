@@ -5,6 +5,8 @@ from fastapi import HTTPException, status
 
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
+    AlertaAllClearOrdenActiva,
+    AlertaNoEncontrada,
     GrupoANoDisponible,
     OcupacionInconsistente,
     OrdenEvacuacionNoEditable,
@@ -17,12 +19,17 @@ from crisisops.modules.evacuation.exceptions import (
 )
 from crisisops.modules.evacuation.models import (
     AdmissionStatus,
+    Alert,
+    AlertAudience,
+    AlertStatus,
+    AlertType,
     EvacuationOrder,
     EvacuationStatus,
     ShelterStatus,
 )
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
+    AlertRepository,
     EstadoRefugioRepository,
     EvacuationZoneRepository,
     SalidaRepository,
@@ -30,6 +37,7 @@ from crisisops.modules.evacuation.repository import (
 )
 from crisisops.modules.evacuation.schemas import (
     AdmisionOut,
+    AlertOut,
     EstadoRefugioOut,
     EvacuationOrderDetailOut,
     EvacuationOut,
@@ -319,3 +327,70 @@ class EvacuationZoneService:
         if orden is None:
             raise OrdenEvacuacionNoEncontrada(orden_id)
         return EvacuationOrderDetailOut.model_validate(orden)
+
+
+class SimulatedAlertDispatcher:
+    """Mecanismo de envío simulado separado de la entidad Alert.
+
+    No utiliza servicios reales de mensajería; solo registra el envío en la
+    bandeja interna.
+    """
+
+    channel: str = "INTERNAL_INBOX"
+
+    def dispatch(self, alert: Alert) -> AlertStatus:
+        return AlertStatus.SIMULATED
+
+
+class AlertService:
+    """HU-12: emitir y consultar alertas simuladas en bandeja interna."""
+
+    def __init__(
+        self,
+        repository: AlertRepository,
+        dispatcher: SimulatedAlertDispatcher | None = None,
+    ) -> None:
+        self.repository = repository
+        self.dispatcher = dispatcher or SimulatedAlertDispatcher()
+
+    def emitir_alerta(
+        self,
+        orden_id: int,
+        tipo: AlertType,
+        audiencia: AlertAudience,
+        mensaje: str | None = None,
+    ) -> AlertOut:
+        """Registra una alerta simulada para una orden válida.
+
+        Regla de negocio: si la orden sigue ACTIVE, no permite emitir ALL_CLEAR (409).
+        """
+        try:
+            orden = self.repository.get_orden(orden_id)
+            if orden is None:
+                raise OrdenEvacuacionNoEncontrada(orden_id)
+
+            if tipo == AlertType.ALL_CLEAR and orden.status == EvacuationStatus.ACTIVE.value:
+                raise AlertaAllClearOrdenActiva(orden_id)
+
+            alerta = self.repository.crear_alerta(
+                orden_id=orden_id,
+                tipo=tipo,
+                audiencia=audiencia,
+                estado=AlertStatus.SIMULATED,
+                channel=self.dispatcher.channel,
+                mensaje=mensaje,
+            )
+            alerta.status = self.dispatcher.dispatch(alerta).value
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return AlertOut.model_validate(alerta)
+
+    def obtener_alerta(self, alerta_id: int) -> AlertOut:
+        """Consulta una alerta simulada por su id."""
+        alerta = self.repository.get_alerta(alerta_id)
+        if alerta is None:
+            raise AlertaNoEncontrada(alerta_id)
+        return AlertOut.model_validate(alerta)
