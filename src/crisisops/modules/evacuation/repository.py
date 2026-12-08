@@ -128,6 +128,7 @@ class EvacuationZoneRepository:
             select(EvacuationOrder)
             .options(selectinload(EvacuationOrder.zones))
             .where(EvacuationOrder.id == orden_id)
+            .execution_options(populate_existing=True)
         )
         return self.db.scalars(stmt).first()
 
