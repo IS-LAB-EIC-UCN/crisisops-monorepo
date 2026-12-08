@@ -13,6 +13,8 @@ from crisisops.modules.personnel.schemas import (
     AssignmentCreate,
     CertificationCreate,
     CertificationValidityOut,
+    ResponderCertificationProfile,
+    ResponderOut,
 )
 
 
@@ -71,6 +73,8 @@ class PersonnelService:
         required_skills,
         start_time,
         end_time,
+        critical: bool = False,
+        warning_days: int = 30,
     ):
         """
         Retorna solamente el personal que cumple los criterios
@@ -132,6 +136,14 @@ class PersonnelService:
 
                     
                     if certification is None:
+                        skills_valid = False
+                        break
+
+                    if critical and self.get_certification_status(
+                        certification,
+                        reference_date=start_time,
+                        warning_days=warning_days,
+                    ) != CertificationStatus.VIGENTE:
                         skills_valid = False
                         break
             if not skills_valid:
@@ -256,15 +268,50 @@ class PersonnelService:
                 warning_days=warning_days,
             )
             if cert_status in (CertificationStatus.VENCIDA, CertificationStatus.POR_VENCER):
-                results.append(
-                    CertificationValidityOut(
-                        id=cert.id,
-                        responder_id=cert.responder_id,
-                        skill_code=cert.skill_code,
-                        issued_at=cert.issued_at,
-                        expires_at=cert.expires_at,
-                        status=cert_status.value,
-                    )
-                )
+                results.append(self._to_validity_out(cert, cert_status))
 
         return results
+
+    @staticmethod
+    def _to_validity_out(
+        cert: Certification, cert_status: CertificationStatus
+    ) -> CertificationValidityOut:
+        return CertificationValidityOut(
+            id=cert.id,
+            responder_id=cert.responder_id,
+            skill_code=cert.skill_code,
+            issued_at=cert.issued_at,
+            expires_at=cert.expires_at,
+            status=cert_status.value,
+        )
+
+    def get_responder_certification_profile(
+        self,
+        responder_id: int,
+        warning_days: int = 30,
+        reference_date: datetime | None = None,
+    ) -> ResponderCertificationProfile:
+        responder = self.repository.get_responder(responder_id)
+        if responder is None:
+            raise DomainError(f"El brigadista con ID {responder_id} no existe.")
+
+        now = self._to_utc(reference_date or datetime.now(UTC))
+        certifications = [
+            self._to_validity_out(
+                cert,
+                self.get_certification_status(
+                    cert, reference_date=now, warning_days=warning_days
+                ),
+            )
+            for cert in self.repository.get_responder_certifications(responder_id)
+        ]
+        has_alerts = any(
+            cert.status != CertificationStatus.VIGENTE.value for cert in certifications
+        )
+
+        return ResponderCertificationProfile(
+            responder=ResponderOut.model_validate(responder),
+            certifications=certifications,
+            has_certification_alerts=has_alerts,
+            eligible_for_critical_missions=not has_alerts,
+        )

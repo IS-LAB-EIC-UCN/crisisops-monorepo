@@ -22,6 +22,15 @@ class EligibilityQuery(BaseModel):
     start_time: datetime
     end_time: datetime
     required_skills: list[str] = Field(default_factory=list)
+    critical: bool = Field(
+        default=False,
+        description="Misión crítica: excluye certificaciones vencidas o próximas a vencer",
+    )
+    warning_days: int = Field(
+        default=30,
+        ge=0,
+        description="Días antes de la expiración en que una certificación se considera por vencer",
+    )
 
 class ResponderOut(BaseModel):
     id: int
@@ -110,4 +119,17 @@ class CertificationValidityOut(BaseModel):
     status: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ResponderCertificationProfile(BaseModel):
+    responder: ResponderOut
+    certifications: list[CertificationValidityOut]
+    has_certification_alerts: bool = Field(
+        ...,
+        description="True si alguna certificación está vencida o próxima a vencer",
+    )
+    eligible_for_critical_missions: bool = Field(
+        ...,
+        description="False si alguna certificación está vencida o próxima a vencer",
+    )
 
