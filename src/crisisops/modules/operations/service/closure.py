@@ -1,4 +1,4 @@
-"""Cancelación, inicio y término de misiones con liberación de reservas."""
+"""Cancelación, inicio y término de misiones con liberación de reservas (HU-07)."""
 
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -13,6 +13,26 @@ from crisisops.modules.operations.models import AssignmentStatus, Mission, Missi
 from crisisops.modules.operations.repository.assignment import AssignmentsRepository
 
 
+def validar_cancelacion(mission_id: int, status: MissionStatus | None, reason: str | None) -> None:
+    """Rechaza cancelar una misión inexistente o terminada, o una ya despachada sin motivo."""
+    if status is None:
+        raise MissionNotFound(f"La misión {mission_id} no existe.")
+    if status in (MissionStatus.COMPLETED, MissionStatus.CANCELLED):
+        raise InvalidMissionState(f"La misión {mission_id} ya está terminada.")
+    if status in (MissionStatus.DISPATCHED, MissionStatus.IN_PROGRESS) and not (
+        reason and reason.strip()
+    ):
+        raise CancellationReasonRequired("Se requiere motivo para cancelar esta misión.")
+
+
+def validar_estado(mission_id: int, status: MissionStatus | None, esperado: MissionStatus) -> None:
+    """Rechaza la acción si la misión no existe o no está en el estado esperado."""
+    if status is None:
+        raise MissionNotFound(f"La misión {mission_id} no existe.")
+    if status != esperado:
+        raise InvalidMissionState(f"La misión {mission_id} no está {esperado.value}.")
+
+
 class MissionClosureService:
     def __init__(
         self,
@@ -23,12 +43,6 @@ class MissionClosureService:
         self.repository = repository
         self.release_resource = release_resource
         self.release_personnel = release_personnel
-
-    def _mission(self, mission_id: int) -> Mission:
-        mission = self.repository.get_mission(mission_id)
-        if mission is None:
-            raise MissionNotFound(f"La misión {mission_id} no existe.")
-        return mission
 
     def _release(self, mission: Mission) -> None:
         assignments = [
@@ -55,13 +69,8 @@ class MissionClosureService:
             assignment.released_at = now
 
     def cancel(self, mission_id: int, reason: str | None = None) -> Mission:
-        mission = self._mission(mission_id)
-        if mission.status in (MissionStatus.COMPLETED, MissionStatus.CANCELLED):
-            raise InvalidMissionState(f"La misión {mission_id} ya está terminada.")
-        if mission.status in (MissionStatus.DISPATCHED, MissionStatus.IN_PROGRESS) and not (
-            reason and reason.strip()
-        ):
-            raise CancellationReasonRequired("Se requiere motivo para cancelar esta misión.")
+        mission = self.repository.get_mission(mission_id)
+        validar_cancelacion(mission_id, mission.status if mission else None, reason)
         try:
             self._release(mission)
             mission.status = MissionStatus.CANCELLED
@@ -72,9 +81,8 @@ class MissionClosureService:
         return mission
 
     def start(self, mission_id: int) -> Mission:
-        mission = self._mission(mission_id)
-        if mission.status != MissionStatus.DISPATCHED:
-            raise InvalidMissionState(f"La misión {mission_id} no está DISPATCHED.")
+        mission = self.repository.get_mission(mission_id)
+        validar_estado(mission_id, mission.status if mission else None, MissionStatus.DISPATCHED)
         try:
             mission.status = MissionStatus.IN_PROGRESS
             self.repository.commit()
@@ -84,9 +92,8 @@ class MissionClosureService:
         return mission
 
     def complete(self, mission_id: int) -> Mission:
-        mission = self._mission(mission_id)
-        if mission.status != MissionStatus.IN_PROGRESS:
-            raise InvalidMissionState(f"La misión {mission_id} no está IN_PROGRESS.")
+        mission = self.repository.get_mission(mission_id)
+        validar_estado(mission_id, mission.status if mission else None, MissionStatus.IN_PROGRESS)
         try:
             self._release(mission)
             mission.status = MissionStatus.COMPLETED

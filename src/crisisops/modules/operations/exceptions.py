@@ -80,16 +80,24 @@ class MissionRequirementsNotCovered(DomainError):
 
 
 class ConfirmationRejected(DomainError):
+    """Grupo B o C rechazó confirmar una asignación al despachar."""
+
     status_code = 409
 
 
 class ConfirmationUnavailable(DomainError):
+    """Grupo B o C no respondió durante el despacho."""
+
     status_code = 503
 
 
 class ReleaseUnavailable(DomainError):
+    """Grupo B o C no respondió al liberar las asignaciones de la misión."""
+
     status_code = 503
 
 
 class CancellationReasonRequired(DomainError):
+    """Cancelar una misión DISPATCHED o IN_PROGRESS exige un motivo."""
+
     status_code = 422

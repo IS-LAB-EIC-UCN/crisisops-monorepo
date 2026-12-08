@@ -1,90 +1,165 @@
-"""HU-07: liberación y estados finales sobre HU-04/HU-05/HU-06."""
+"""Pruebas unitarias de HU-07: liberar recursos y personal al cancelar o completar (#76)."""
+
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
-from test_dispatch import setup_dispatch
 
-from crisisops.main import app
-from crisisops.modules.operations.dependencies import get_closure_service
+from crisisops.modules.operations.exceptions import (
+    CancellationReasonRequired,
+    InvalidMissionState,
+    MissionNotFound,
+    ReleaseUnavailable,
+)
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
-from crisisops.modules.operations.repository.assignment import AssignmentsRepository
-from crisisops.modules.operations.service.closure import MissionClosureService
+from crisisops.modules.operations.service.closure import (
+    MissionClosureService,
+    validar_cancelacion,
+    validar_estado,
+)
 
 
-class ReleaseFake:
-    def __init__(self):
-        self.released = []
-        self.down = False
-
-    def release(self, item_id):
-        if self.down:
-            raise ConnectionError("caído")
-        self.released.append(item_id)
-
-
-def setup_closure(db_session, get_emergency_status, status=MissionStatus.READY):
-    mission, ra, pa, _, _ = setup_dispatch(
-        db_session, get_emergency_status, status=status
+def crear_servicio(status: MissionStatus, release_personnel: Mock) -> tuple:
+    """Misión con un vehículo activo (11), uno ya liberado (12) y un conductor (asignación 33)."""
+    vehiculo = SimpleNamespace(
+        resource_id=11, status=AssignmentStatus.CONFIRMED, released_at=None
     )
-    b, c = ReleaseFake(), ReleaseFake()
-    app.dependency_overrides[get_closure_service] = lambda: MissionClosureService(
-        AssignmentsRepository(db_session), b.release, c.release
+    vehiculo_liberado = SimpleNamespace(
+        resource_id=12, status=AssignmentStatus.RELEASED, released_at="antes"
     )
-    return mission, ra, pa, b, c
+    conductor = SimpleNamespace(
+        external_ref="33", status=AssignmentStatus.CONFIRMED, released_at=None
+    )
+    mission = SimpleNamespace(
+        id=7,
+        status=status,
+        resource_requirements=[SimpleNamespace(assignments=[vehiculo, vehiculo_liberado])],
+        personnel_requirements=[SimpleNamespace(assignments=[conductor])],
+    )
+    repository = Mock()
+    repository.get_mission.return_value = mission
+    release_resource = Mock()
+    service = MissionClosureService(repository, release_resource, release_personnel)
+    return service, repository, mission, release_resource
 
 
-def post(client, mission, action, payload=None):
-    return client.post(f"/api/v1/operations/missions/{mission.id}/{action}", json=payload)
+def estados_de_asignaciones(mission) -> list[AssignmentStatus]:
+    requisitos = mission.resource_requirements + mission.personnel_requirements
+    return [a.status for r in requisitos for a in r.assignments]
 
 
-def test_cancel_releases_both(client, db_session, get_emergency_status):
-    mission, ra, pa, b, c = setup_closure(db_session, get_emergency_status)
-    response = post(client, mission, "cancel")
-    assert response.status_code == 200
-    assert mission.status == MissionStatus.CANCELLED
-    assert ra.status == pa.status == AssignmentStatus.RELEASED
-    assert ra.released_at and pa.released_at
-    assert b.released == [11] and c.released == [33]
+@pytest.mark.parametrize(
+    ("status", "reason", "expected_error"),
+    [
+        (None, None, MissionNotFound),
+        (MissionStatus.COMPLETED, "Clima adverso", InvalidMissionState),
+        (MissionStatus.CANCELLED, "Clima adverso", InvalidMissionState),
+        (MissionStatus.DISPATCHED, None, CancellationReasonRequired),
+        (MissionStatus.DISPATCHED, "   ", CancellationReasonRequired),
+        (MissionStatus.IN_PROGRESS, "", CancellationReasonRequired),
+    ],
+)
+def test_validar_cancelacion_rechaza_lo_que_no_se_puede_cancelar(
+    status, reason, expected_error
+) -> None:
+    with pytest.raises(expected_error):
+        validar_cancelacion(7, status, reason)
 
 
-@pytest.mark.parametrize("status", [MissionStatus.DISPATCHED, MissionStatus.IN_PROGRESS])
-def test_cancel_active_requires_reason(client, db_session, get_emergency_status, status):
-    mission, _, _, _, _ = setup_closure(db_session, get_emergency_status, status)
-    assert post(client, mission, "cancel", {"reason": "  "}).status_code == 422
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (MissionStatus.PLANNED, None),
+        (MissionStatus.READY, None),
+        (MissionStatus.DISPATCHED, "Clima adverso"),
+        (MissionStatus.IN_PROGRESS, "Clima adverso"),
+    ],
+)
+def test_validar_cancelacion_acepta_mision_activa(status, reason) -> None:
+    result = validar_cancelacion(7, status, reason)
+
+    assert result is None
+
+
+@pytest.mark.parametrize(
+    ("status", "esperado", "expected_error"),
+    [
+        (None, MissionStatus.DISPATCHED, MissionNotFound),
+        (MissionStatus.READY, MissionStatus.DISPATCHED, InvalidMissionState),
+        (MissionStatus.IN_PROGRESS, MissionStatus.DISPATCHED, InvalidMissionState),
+        (MissionStatus.DISPATCHED, MissionStatus.IN_PROGRESS, InvalidMissionState),
+        (MissionStatus.COMPLETED, MissionStatus.IN_PROGRESS, InvalidMissionState),
+    ],
+)
+def test_validar_estado_rechaza_mision_en_otro_estado(status, esperado, expected_error) -> None:
+    with pytest.raises(expected_error):
+        validar_estado(7, status, esperado)
+
+
+def test_cancelar_libera_vehiculo_y_conductor_y_confirma() -> None:
+    release_personnel = Mock()
+    service, repository, mission, release_resource = crear_servicio(
+        MissionStatus.READY, release_personnel
+    )
+
+    result = service.cancel(7)
+
+    assert result.status == MissionStatus.CANCELLED
+    assert estados_de_asignaciones(mission) == [AssignmentStatus.RELEASED] * 3
+    assert mission.personnel_requirements[0].assignments[0].released_at is not None
+    release_resource.assert_called_once_with(11)
+    release_personnel.assert_called_once_with(33)
+    repository.commit.assert_called_once()
+
+
+def test_iniciar_mision_despachada_la_deja_en_progreso_sin_liberar() -> None:
+    release_personnel = Mock()
+    service, repository, _, release_resource = crear_servicio(
+        MissionStatus.DISPATCHED, release_personnel
+    )
+
+    result = service.start(7)
+
+    assert result.status == MissionStatus.IN_PROGRESS
+    release_resource.assert_not_called()
+    release_personnel.assert_not_called()
+    repository.commit.assert_called_once()
+
+
+def test_completar_mision_en_progreso_libera_todo_y_confirma() -> None:
+    release_personnel = Mock()
+    service, repository, mission, release_resource = crear_servicio(
+        MissionStatus.IN_PROGRESS, release_personnel
+    )
+
+    result = service.complete(7)
+
+    assert result.status == MissionStatus.COMPLETED
+    assert estados_de_asignaciones(mission) == [AssignmentStatus.RELEASED] * 3
+    release_resource.assert_called_once_with(11)
+    release_personnel.assert_called_once_with(33)
+    repository.commit.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("accion", "status"),
+    [
+        ("cancel", MissionStatus.READY),
+        ("complete", MissionStatus.IN_PROGRESS),
+    ],
+)
+@pytest.mark.parametrize("group_c_error", [ConnectionError("caído"), TimeoutError("lento")])
+def test_grupo_c_sin_respuesta_deja_la_mision_como_estaba(accion, status, group_c_error) -> None:
+    service, repository, mission, _ = crear_servicio(status, Mock(side_effect=group_c_error))
+
+    with pytest.raises(ReleaseUnavailable):
+        getattr(service, accion)(7)
+
     assert mission.status == status
-    assert post(client, mission, "cancel", {"reason": "Clima adverso"}).status_code == 200
-
-
-def test_start_and_complete(client, db_session, get_emergency_status):
-    mission, ra, pa, b, c = setup_closure(
-        db_session, get_emergency_status, MissionStatus.DISPATCHED
-    )
-    assert post(client, mission, "start").json()["status"] == "IN_PROGRESS"
-    assert post(client, mission, "complete").json()["status"] == "COMPLETED"
-    assert ra.status == pa.status == AssignmentStatus.RELEASED
-    assert b.released == [11] and c.released == [33]
-
-
-@pytest.mark.parametrize("status", [MissionStatus.COMPLETED, MissionStatus.CANCELLED])
-def test_terminal_rejects_transitions(client, db_session, get_emergency_status, status):
-    mission, _, _, _, _ = setup_closure(db_session, get_emergency_status, status)
-    for action in ("reserve", "prepare", "dispatch", "cancel", "start", "complete"):
-        assert post(client, mission, action).status_code == 409
-
-
-@pytest.mark.parametrize("action,status", [
-    ("cancel", MissionStatus.READY), ("complete", MissionStatus.IN_PROGRESS)
-])
-def test_release_outage_preserves_state_and_can_retry(
-    client, db_session, get_emergency_status, action, status
-):
-    mission, ra, pa, b, c = setup_closure(db_session, get_emergency_status, status)
-    c.down = True
-    assert post(client, mission, action).status_code == 503
-    db_session.refresh(mission)
-    db_session.refresh(ra)
-    db_session.refresh(pa)
-    assert mission.status == status
-    assert ra.status == pa.status == AssignmentStatus.RESERVED
-    c.down = False
-    assert post(client, mission, action).status_code == 200
-    assert b.released == [11, 11]
+    assert estados_de_asignaciones(mission) == [
+        AssignmentStatus.CONFIRMED,
+        AssignmentStatus.RELEASED,
+        AssignmentStatus.CONFIRMED,
+    ]
+    repository.rollback.assert_called_once()
+    repository.commit.assert_not_called()

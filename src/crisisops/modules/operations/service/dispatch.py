@@ -1,4 +1,4 @@
-"""Despacho de una misión READY con compensación de confirmaciones externas."""
+"""Despacho de una misión READY con compensación de confirmaciones externas (HU-06)."""
 
 from collections.abc import Callable
 
@@ -12,6 +12,14 @@ from crisisops.modules.operations.exceptions import (
 )
 from crisisops.modules.operations.models import AssignmentStatus, Mission, MissionStatus
 from crisisops.modules.operations.repository.assignment import AssignmentsRepository
+
+
+def validar_despachable(mission_id: int, status: MissionStatus | None) -> None:
+    """Rechaza el despacho si la misión no existe o no está READY."""
+    if status is None:
+        raise MissionNotFound(f"La misión {mission_id} no existe.")
+    if status != MissionStatus.READY:
+        raise InvalidMissionState(f"La misión {mission_id} no está READY.")
 
 
 class DispatchService:
@@ -33,10 +41,7 @@ class DispatchService:
 
     def dispatch(self, mission_id: int) -> Mission:
         mission = self.repository.get_mission(mission_id)
-        if mission is None:
-            raise MissionNotFound(f"La misión {mission_id} no existe.")
-        if mission.status != MissionStatus.READY:
-            raise InvalidMissionState(f"La misión {mission_id} no está READY.")
+        validar_despachable(mission_id, mission.status if mission else None)
         try:
             emergency_status = self.get_emergency_status(mission.operation.emergency_id)
         except (ConnectionError, TimeoutError) as error:
@@ -73,8 +78,16 @@ class DispatchService:
             mission.status = MissionStatus.DISPATCHED
             self.repository.commit()
         except Exception:
-            self.repository.rollback()
-            for external_id, undo in reversed(confirmed):
-                undo(external_id)
+            self._undo(confirmed)
             raise
         return mission
+
+    def _undo(self, confirmed: list[tuple[int, Callable[[int], None]]]) -> None:
+        """Compensación: descarta lo hecho en D y revierte afuera lo ya confirmado."""
+        self.repository.rollback()
+        for external_id, undo in reversed(confirmed):
+            try:
+                undo(external_id)
+            except Exception:
+                # Si revertir también falla, se informa el error original del despacho.
+                continue
