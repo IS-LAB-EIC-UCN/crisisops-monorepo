@@ -45,8 +45,38 @@ class PersonnelRepository:
 
     # ---------- H02 (T2.3) ----------
     def get_active_responders(self):
-        """Brigadistas activos."""
         return list(self.db.scalars(select(Responder).where(Responder.is_active.is_(True))))
+
+    def get_responder(self, responder_id: int) -> Responder | None:
+        return self.db.scalars(select(Responder).where(Responder.id == responder_id)).first()
+
+    def add_responder_skill(self, responder_skill: ResponderSkill) -> ResponderSkill:
+        self.db.add(responder_skill)
+        self.db.commit()
+        self.db.refresh(responder_skill)
+        return responder_skill
+
+    def save_certification(self, certification: Certification) -> Certification:
+        self.db.add(certification)
+        self.db.commit()
+        self.db.refresh(certification)
+        return certification
+
+    def get_active_responders_certifications(self) -> list[Certification]:
+        stmt = (
+            select(Certification)
+            .join(Responder, Certification.responder_id == Responder.id)
+            .where(Responder.is_active.is_(True))
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_responder_certifications(self, responder_id: int) -> list[Certification]:
+        stmt = (
+            select(Certification)
+            .where(Certification.responder_id == responder_id)
+            .order_by(Certification.expires_at)
+        )
+        return list(self.db.scalars(stmt).all())
 
     def get_skill(self, skill_code):
         """Competencia por código, o None."""
@@ -110,29 +140,12 @@ class PersonnelRepository:
             ~has_active_assignment,
         )
         return list(self.db.scalars(stmt).all())
-    
 
-    def get_responder(self, responder_id: int):
-        return self.db.get(Responder, responder_id)
-
-    def get_certifications(self, responder_id: int):
-        stmt = select(Certification).where(
-            Certification.responder_id == responder_id
-        ).order_by(Certification.id)
-
-        return list(self.db.scalars(stmt))
-
-    def get_certification(self, responder_id: int, certification_id: int):
+    def get_certification(
+        self, responder_id: int, certification_id: int
+    ) -> Certification | None:
         stmt = select(Certification).where(
             Certification.id == certification_id,
-            Certification.responder_id == responder_id
+            Certification.responder_id == responder_id,
         )
-
         return self.db.scalars(stmt).first()
-
-    def save_certification(self, certification: Certification):
-        self.db.add(certification)
-        self.db.commit()
-        self.db.refresh(certification)
-
-        return certification

@@ -1,17 +1,27 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from crisisops.core.exceptions import DomainError
-from crisisops.modules.personnel.models import Certification, PersonnelAssignment, Responder
+from crisisops.modules.personnel.models import (
+    Certification,
+    CertificationStatus,
+    PersonnelAssignment,
+    Responder,
+    ResponderSkill,
+)
 from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.schemas import (
     AssignmentCreate,
     CertificationCreate,
     CertificationUpdate,
-    _to_utc,
+    CertificationValidityOut,
+    ResponderCertificationProfile,
+    ResponderOut,
 )
+
 
 class PersonnelNotFoundError(DomainError):
     """El brigadista o la certificación solicitados no existen."""
+
 
 class PersonnelService:
     """Casos de uso y reglas de negocio del módulo personnel."""
@@ -68,6 +78,8 @@ class PersonnelService:
         required_skills,
         start_time,
         end_time,
+        critical: bool = False,
+        warning_days: int = 30,
     ):
         """
         Retorna solamente el personal que cumple los criterios
@@ -131,6 +143,14 @@ class PersonnelService:
                     if certification is None:
                         skills_valid = False
                         break
+
+                    if critical and self.get_certification_status(
+                        certification,
+                        reference_date=start_time,
+                        warning_days=warning_days,
+                    ) != CertificationStatus.VIGENTE:
+                        skills_valid = False
+                        break
             if not skills_valid:
                 continue          
             overlapping_assignments = (
@@ -177,56 +197,160 @@ class PersonnelService:
 
         return missing_skills
 
-        # ---------- H07 (T7.1) ----------
-
-    def _assert_responder_exists(self, responder_id: int):
-        if self.repository.get_responder(responder_id) is None:
+    def _assert_responder_exists(self, responder_id: int) -> Responder:
+        responder = self.repository.get_responder(responder_id)
+        if responder is None:
             raise PersonnelNotFoundError(
                 f"No existe un brigadista con ID {responder_id}."
             )
+        return responder
 
-    def list_certifications(self, responder_id: int):
+    def list_certifications(self, responder_id: int) -> list[Certification]:
         self._assert_responder_exists(responder_id)
-
-        return self.repository.get_certifications(responder_id)
-
-    def create_certification(self, responder_id: int, data: CertificationCreate):
-        self._assert_responder_exists(responder_id)
-
-        if self.repository.get_skill(data.skill_code) is None:
-            raise DomainError(
-                f"No existe la competencia {data.skill_code}."
-            )
-
-        certification = Certification(
-            responder_id=responder_id,
-            skill_code=data.skill_code,
-            issued_at=_to_utc(data.issued_at),
-            expires_at=_to_utc(data.expires_at)
-        )
-
-        return self.repository.save_certification(certification)
+        return self.repository.get_responder_certifications(responder_id)
 
     def update_certification(
         self,
         responder_id: int,
         certification_id: int,
-        data: CertificationUpdate
-    ):
+        data: CertificationUpdate,
+        warning_days: int = 30,
+        reference_date: datetime | None = None,
+    ) -> CertificationValidityOut:
         self._assert_responder_exists(responder_id)
 
-        certification = self.repository.get_certification(
-            responder_id,
-            certification_id
-        )
-
+        certification = self.repository.get_certification(responder_id, certification_id)
         if certification is None:
             raise PersonnelNotFoundError(
                 f"No existe la certificación {certification_id} "
                 f"para el brigadista {responder_id}."
             )
 
-        certification.issued_at = _to_utc(data.issued_at)
-        certification.expires_at = _to_utc(data.expires_at)
+        certification.issued_at = self._to_utc(data.issued_at)
+        certification.expires_at = self._to_utc(data.expires_at)
+        updated = self.repository.save_certification(certification)
 
-        return self.repository.save_certification(certification)
+        return self._to_validity_out(
+            updated,
+            self.get_certification_status(
+                updated, reference_date=reference_date, warning_days=warning_days
+            ),
+        )
+
+    def add_skill_to_responder(self, responder_id: int, skill_code: str) -> ResponderSkill:
+        self._assert_responder_exists(responder_id)
+
+        existing = self.repository.responder_has_skill(responder_id, skill_code)
+        if existing is not None:
+            raise DomainError(f"La competencia {skill_code} ya está asociada al brigadista.")
+
+        skill = self.repository.get_skill(skill_code)
+        if skill is None:
+            raise DomainError(f"La competencia {skill_code} no existe.")
+
+        assoc = ResponderSkill(responder_id=responder_id, skill_code=skill_code)
+        return self.repository.add_responder_skill(assoc)
+
+    def add_certification(self, responder_id: int, data: CertificationCreate) -> Certification:
+        self._assert_responder_exists(responder_id)
+
+        skill = self.repository.get_skill(data.skill_code)
+        if skill is None:
+            raise DomainError(f"La competencia {data.skill_code} no existe.")
+
+        cert = Certification(
+            responder_id=responder_id,
+            skill_code=data.skill_code,
+            issued_at=self._to_utc(data.issued_at),
+            expires_at=self._to_utc(data.expires_at),
+        )
+        return self.repository.save_certification(cert)
+
+    @staticmethod
+    def _to_utc(dt: datetime) -> datetime:
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
+
+    def get_certification_status(
+        self,
+        certification: Certification,
+        reference_date: datetime | None = None,
+        warning_days: int = 30,
+    ) -> CertificationStatus:
+        if warning_days < 0:
+            raise DomainError("warning_days debe ser mayor o igual a 0.")
+
+        now = self._to_utc(reference_date or datetime.now(UTC))
+        expires_at = self._to_utc(certification.expires_at)
+
+        if now >= expires_at:
+            return CertificationStatus.VENCIDA
+        if expires_at - now <= timedelta(days=warning_days):
+            return CertificationStatus.POR_VENCER
+        return CertificationStatus.VIGENTE
+
+    def list_expiring_or_expired_certifications(
+        self,
+        warning_days: int = 30,
+        reference_date: datetime | None = None,
+    ) -> list[CertificationValidityOut]:
+        if warning_days < 0:
+            raise DomainError("warning_days debe ser mayor o igual a 0.")
+
+        now = self._to_utc(reference_date or datetime.now(UTC))
+        certifications = self.repository.get_active_responders_certifications()
+        results: list[CertificationValidityOut] = []
+
+        for cert in certifications:
+            cert_status = self.get_certification_status(
+                cert,
+                reference_date=now,
+                warning_days=warning_days,
+            )
+            if cert_status in (CertificationStatus.VENCIDA, CertificationStatus.POR_VENCER):
+                results.append(self._to_validity_out(cert, cert_status))
+
+        return results
+
+    @staticmethod
+    def _to_validity_out(
+        cert: Certification, cert_status: CertificationStatus
+    ) -> CertificationValidityOut:
+        return CertificationValidityOut(
+            id=cert.id,
+            responder_id=cert.responder_id,
+            skill_code=cert.skill_code,
+            issued_at=cert.issued_at,
+            expires_at=cert.expires_at,
+            status=cert_status.value,
+        )
+
+    def get_responder_certification_profile(
+        self,
+        responder_id: int,
+        warning_days: int = 30,
+        reference_date: datetime | None = None,
+    ) -> ResponderCertificationProfile:
+        responder = self._assert_responder_exists(responder_id)
+
+        now = self._to_utc(reference_date or datetime.now(UTC))
+        certifications = [
+            self._to_validity_out(
+                cert,
+                self.get_certification_status(
+                    cert, reference_date=now, warning_days=warning_days
+                ),
+            )
+            for cert in self.repository.get_responder_certifications(responder_id)
+        ]
+        has_alerts = any(
+            cert.status != CertificationStatus.VIGENTE.value for cert in certifications
+        )
+
+        return ResponderCertificationProfile(
+            responder=ResponderOut.model_validate(responder),
+            certifications=certifications,
+            has_certification_alerts=has_alerts,
+            eligible_for_critical_missions=not has_alerts,
+        )
