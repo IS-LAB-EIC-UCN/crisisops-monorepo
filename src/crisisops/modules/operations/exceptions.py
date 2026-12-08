@@ -80,8 +80,12 @@ class MissionRequirementsNotCovered(DomainError):
 
 
 class ConfirmationRejected(DomainError):
+    """Grupo B o C rechazó confirmar una asignación al despachar."""
+
     status_code = 409
 
 
 class ConfirmationUnavailable(DomainError):
+    """Grupo B o C no respondió durante el despacho."""
+
     status_code = 503
