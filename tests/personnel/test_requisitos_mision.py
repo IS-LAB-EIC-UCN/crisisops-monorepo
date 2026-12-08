@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import pytest
 
 from crisisops.core.exceptions import DomainError
+from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.schemas import (
     RequisitoPerfilMision,
     RequisitosMisionEntrada,
@@ -10,8 +11,15 @@ from crisisops.modules.personnel.schemas import (
 from crisisops.modules.personnel.service import PersonnelService
 
 
+@pytest.fixture(autouse=True)
+def limpiar_almacen_requisitos():
+    PersonnelRepository.limpiar_requisitos_mision()
+    yield
+    PersonnelRepository.limpiar_requisitos_mision()
+
+
 def crear_servicio() -> PersonnelService:
-    return PersonnelService(Mock())
+    return PersonnelService(PersonnelRepository(Mock()))
 
 
 def test_traducir_requisitos_riesgo_bajo():
@@ -117,3 +125,23 @@ def test_obtener_requisitos_mision_inexistente_lanza_domain_error():
 
     with pytest.raises(DomainError):
         servicio.obtener_requisitos_mision(999)
+
+
+def test_requisitos_persisten_entre_instancias_distintas_del_servicio():
+    servicio_request_1 = crear_servicio()
+    servicio_request_1.traducir_requisitos_mision(
+        RequisitosMisionEntrada(mision_id=25, nivel_riesgo="LOW")
+    )
+
+    servicio_request_2 = crear_servicio()
+    servicio_request_2.actualizar_requisitos_mision(
+        RequisitosMisionEntrada(mision_id=25, nivel_riesgo="HIGH")
+    )
+
+    servicio_request_3 = crear_servicio()
+    consultado = servicio_request_3.obtener_requisitos_mision(25)
+
+    assert consultado.mision_id == 25
+    assert consultado.nivel_riesgo == "HIGH"
+    assert consultado.dotacion_minima == 6
+

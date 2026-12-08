@@ -11,6 +11,9 @@ from crisisops.modules.personnel.models import (
     Shift,
     Skill,
 )
+from crisisops.modules.personnel.schemas import RequisitosMisionTraducidos
+
+_REQUISITOS_POR_MISION: dict[int, RequisitosMisionTraducidos] = {}
 
 
 class PersonnelRepository:
@@ -110,3 +113,18 @@ class PersonnelRepository:
             ~has_active_assignment,
         )
         return list(self.db.scalars(stmt).all())
+
+    def guardar_requisitos_mision(
+        self, requisitos: RequisitosMisionTraducidos
+    ) -> RequisitosMisionTraducidos:
+        _REQUISITOS_POR_MISION[requisitos.mision_id] = requisitos
+        return requisitos
+
+    def obtener_requisitos_mision(
+        self, mision_id: int
+    ) -> RequisitosMisionTraducidos | None:
+        return _REQUISITOS_POR_MISION.get(mision_id)
+
+    @staticmethod
+    def limpiar_requisitos_mision() -> None:
+        _REQUISITOS_POR_MISION.clear()

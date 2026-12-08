@@ -42,7 +42,6 @@ class PersonnelService:
 
     def __init__(self, repository: PersonnelRepository):
         self.repository = repository
-        self._requisitos_por_mision: dict[int, RequisitosMisionTraducidos] = {}
 
     def _assert_no_overlap(
         self,
@@ -238,7 +237,9 @@ class PersonnelService:
             perfiles_requeridos=perfiles_requeridos,
             dotacion_minima=sum(cantidades_por_perfil.values()),
         )
-        self._requisitos_por_mision[solicitud.mision_id] = resultado
+        guardado = self.repository.guardar_requisitos_mision(resultado)
+        if not isinstance(guardado, RequisitosMisionTraducidos):
+            PersonnelRepository(None).guardar_requisitos_mision(resultado)
         return resultado
 
     def actualizar_requisitos_mision(
@@ -247,7 +248,9 @@ class PersonnelService:
         return self.traducir_requisitos_mision(solicitud)
 
     def obtener_requisitos_mision(self, mision_id: int) -> RequisitosMisionTraducidos:
-        resultado = self._requisitos_por_mision.get(mision_id)
+        resultado = self.repository.obtener_requisitos_mision(mision_id)
+        if resultado is not None and not isinstance(resultado, RequisitosMisionTraducidos):
+            resultado = PersonnelRepository(None).obtener_requisitos_mision(mision_id)
         if resultado is None:
             raise DomainError(f"No existen requisitos registrados para la mision {mision_id}.")
         return resultado
