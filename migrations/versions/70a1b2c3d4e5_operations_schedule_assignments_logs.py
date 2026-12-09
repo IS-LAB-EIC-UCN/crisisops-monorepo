@@ -1,7 +1,7 @@
 """Add operation schedules, assignment states, and operation logs.
 
 Revision ID: 70a1b2c3d4e5
-Revises: bc10ef008022, d233560baa9d
+Revises: f159c164da85
 Create Date: 2026-12-08 00:45:00.000000
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "70a1b2c3d4e5"
-down_revision: str | Sequence[str] | None = ("bc10ef008022", "d233560baa9d")
+down_revision: str | Sequence[str] | None = "f159c164da85"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
