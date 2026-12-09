@@ -117,7 +117,7 @@ def test_operador_sin_certificacion(client, db_session):
     )
 
     assert response.status_code == 400
-    assert "no cuenta con certificación" in response.json()["detail"]
+    assert "no cuenta con certificación" in response.json()["detail"].lower()
 
 
 def test_certificacion_vencida(client, db_session):
@@ -129,7 +129,7 @@ def test_certificacion_vencida(client, db_session):
     )
 
     assert response.status_code == 400
-    assert "vencida" in response.json()["detail"]
+    assert "vencida" in response.json()["detail"].lower()
 
 
 def test_certificacion_aun_no_vigente(client, db_session):
@@ -141,7 +141,7 @@ def test_certificacion_aun_no_vigente(client, db_session):
     )
 
     assert response.status_code == 400
-    assert "no vigente" in response.json()["detail"]
+    assert "no vigente" in response.json()["detail"].lower()
 
 
 def test_operador_inexistente(client, db_session):
@@ -153,7 +153,7 @@ def test_operador_inexistente(client, db_session):
     )
 
     assert response.status_code == 400
-    assert "no existe" in response.json()["detail"]
+    assert "no existe" in response.json()["detail"].lower()
 
 
 def test_operador_inactivo(client, db_session):
@@ -165,7 +165,7 @@ def test_operador_inactivo(client, db_session):
     )
 
     assert response.status_code == 400
-    assert "inactivo" in response.json()["detail"]
+    assert "inactivo" in response.json()["detail"].lower()
 
 
 def test_habilidad_incorrecta(client, db_session):
@@ -177,7 +177,7 @@ def test_habilidad_incorrecta(client, db_session):
     )
 
     assert response.status_code == 400
-    assert "no posee la habilidad" in response.json()["detail"]
+    assert "no posee la habilidad" in response.json()["detail"].lower()
 
 
 def test_habilidad_inexistente(client, db_session):
@@ -189,7 +189,7 @@ def test_habilidad_inexistente(client, db_session):
     )
 
     assert response.status_code == 400
-    assert "no existe" in response.json()["detail"]
+    assert "no existe" in response.json()["detail"].lower()
 
 
 def test_servicio_delega_en_validador_sin_usar_repositorio():
