@@ -65,6 +65,9 @@ class RepositoryThatFailsOnCommit:
     def create_operation(self, **data) -> Operation:
         return Operation(**data)
 
+    def add_log(self, *args, **kwargs) -> None:
+        return None
+
     def commit(self) -> None:
         raise RuntimeError("Falló el commit")
 
