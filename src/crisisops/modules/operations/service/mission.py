@@ -31,6 +31,8 @@ class MissionsService(OperationsService):
                 name=data.name,
                 priority=data.priority,
                 status=MissionStatus.PLANNED,
+                planned_start_at=data.planned_start_at,
+                planned_end_at=data.planned_end_at,
             )
             self.repository.commit()
         except Exception:
