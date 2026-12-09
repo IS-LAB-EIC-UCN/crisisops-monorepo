@@ -3,11 +3,20 @@
 Los contratos consumidos por otros módulos deben mantenerse pequeños,
 explícitos y versionables.
 """
+import re
 from datetime import date
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+# Límite de una columna INTEGER en PostgreSQL: un valor mayor haría fallar el INSERT.
+ENTERO_MAXIMO_BD = 2_147_483_647
+
+# Un texto obligatorio con solo espacios se considera vacío.
+TextoObligatorio = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+]
 
 
 class ResourceStatus(StrEnum):
@@ -63,13 +72,10 @@ class VehiculoOut(ResourceBaseOut):
 
 class ImplementoIn(BaseModel):
     nombreRecurso: str = Field(min_length=1, max_length=100)
+class RecursoBaseIn(BaseModel):
+    nombreRecurso: TextoObligatorio
     estadoRecurso: ResourceStatus
     peso: float = Field(gt=0)
-    tipoRecurso: Literal["IMPLEMENTO"]
-    tipoImplemento: str = Field(min_length=1, max_length=100)
-    tipoUso: str = Field(min_length=1, max_length=100)
-    estadoFisico: str = Field(min_length=1, max_length=100)
-    anio: int | None = Field(default=None, ge=1900)
 
 
 ResourceDetailOut = ImplementoOut | VehiculoOut | ResourceBaseOut
@@ -89,3 +95,54 @@ class ValidacionCertificacionOut(BaseModel):
     responder_id: int
     skill_code: str
     mensaje: str
+class ImplementoIn(RecursoBaseIn):
+    tipoRecurso: Literal["IMPLEMENTO"]
+    tipoImplemento: TextoObligatorio
+    tipoUso: TextoObligatorio
+    estadoFisico: TextoObligatorio
+    anio: int | None = Field(default=None, ge=1900, le=ENTERO_MAXIMO_BD)
+
+
+class VehiculoIn(RecursoBaseIn):
+    tipoRecurso: Literal["VEHICULO"]
+    patente: Annotated[
+        str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=20)
+    ]
+    capacidad: int = Field(ge=1, le=ENTERO_MAXIMO_BD)
+    modelo: TextoObligatorio
+    tipoVehiculo: TextoObligatorio
+    anio: int = Field(ge=1900)
+    ubicacion: TextoObligatorio
+    ultimaMantencion: date
+    ancho: float = Field(gt=0)
+    largo: float = Field(gt=0)
+    altura: float = Field(gt=0)
+
+    @field_validator("patente")
+    @classmethod
+    def normalizar_patente(cls, valor: str) -> str:
+        # AB-CD-12, "ab cd 12" y ABCD12 son la misma patente: se guarda sin separadores.
+        normalizada = re.sub(r"[\s.\-]", "", valor)
+        if not normalizada:
+            raise ValueError("La patente debe tener letras o números")
+        return normalizada
+
+    @field_validator("anio")
+    @classmethod
+    def anio_no_futuro(cls, valor: int) -> int:
+        # Se acepta el modelo del próximo año, que se vende desde mediados del año actual.
+        maximo = date.today().year + 1
+        if valor > maximo:
+            raise ValueError(f"El año del vehículo no puede ser posterior a {maximo}")
+        return valor
+
+    @field_validator("ultimaMantencion")
+    @classmethod
+    def mantencion_no_futura(cls, valor: date) -> date:
+        if valor > date.today():
+            raise ValueError("La última mantención no puede ser una fecha futura")
+        return valor
+
+
+RecursoIn = Annotated[ImplementoIn | VehiculoIn, Field(discriminator="tipoRecurso")]
+ResourceDetailOut = ImplementoOut | VehiculoOut | ResourceBaseOut

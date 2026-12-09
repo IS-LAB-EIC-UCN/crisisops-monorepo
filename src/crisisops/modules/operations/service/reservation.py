@@ -126,6 +126,7 @@ class ReservationService:
                     busy.append(responder_id)
 
             saved = [self._save(*item) for item in reserved]
+            self.repository.add_log(mission.operation_id, "MISSION_RESERVED", mission_id=mission.id)
             self.repository.commit()
         except (ConnectionError, TimeoutError) as error:
             self._undo(reserved)

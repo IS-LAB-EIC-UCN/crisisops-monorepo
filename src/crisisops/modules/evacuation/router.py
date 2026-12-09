@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from crisisops.core.database import get_db
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
+    EmergenciaNoCompatible,
     OcupacionInconsistente,
     OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEncontrada,
@@ -13,7 +14,14 @@ from crisisops.modules.evacuation.exceptions import (
     RefugioNoEncontrado,
     RefugioNoHabilitado,
     RefugioSinCupos,
+    RolNoAutorizado,
     SalidaYaRegistrada,
+    TransicionNoPermitida,
+)
+from crisisops.modules.evacuation.integrations import (
+    CurrentUser,
+    get_current_user,
+    obtener_estado_emergencia,
 )
 from crisisops.modules.evacuation.models import EvacuationStatus
 from crisisops.modules.evacuation.notifications import BandejaInterna, CanalNotificacion
@@ -21,6 +29,7 @@ from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
     InstruccionesRepository,
+    OrdenEvacuacionRepository,
     ReasignacionRepository,
     SalidaRepository,
     SituacionRepository,
@@ -30,6 +39,7 @@ from crisisops.modules.evacuation.schemas import (
     AdmisionOut,
     EstadoRefugioIn,
     EstadoRefugioOut,
+    EvacuationIn,
     EvacuationOut,
     InstruccionIn,
     InstruccionOut,
@@ -44,6 +54,7 @@ from crisisops.modules.evacuation.service import (
     AdmisionService,
     EstadoRefugioService,
     InstruccionesService,
+    OrdenEvacuacionService,
     ReasignacionService,
     SalidaService,
     SituacionService,
@@ -278,3 +289,106 @@ def reasignar_admision(
         ReasignacionMismoRefugio,
     ) as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+def get_orden_service(db: Annotated[Session, Depends(get_db)]) -> OrdenEvacuacionService:
+    return OrdenEvacuacionService(
+        OrdenEvacuacionRepository(db),
+        lambda emergency_id: obtener_estado_emergencia(db, emergency_id),
+    )
+
+
+OrdenServiceDEP = Annotated[OrdenEvacuacionService, Depends(get_orden_service)]
+ActorDEP = Annotated[CurrentUser, Depends(get_current_user)]
+OrdenIdPath = Annotated[int, Path(gt=0, description="ID de la orden de evacuación")]
+
+RESPUESTAS_TRANSICION = {
+    403: {"description": "Rol no autorizado"},
+    404: {"description": "Orden de evacuación no encontrada"},
+    409: {"description": "Transición de estado no permitida"},
+}
+
+
+@router.post(
+    "/evacuations",
+    response_model=EvacuationOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Crear una orden de evacuación en DRAFT (HU-10)",
+    responses={
+        403: {"description": "Rol no autorizado"},
+        409: {"description": "Emergencia inexistente o en estado incompatible"},
+    },
+)
+def crear_orden(datos: EvacuationIn, service: OrdenServiceDEP, actor: ActorDEP) -> EvacuationOut:
+    try:
+        orden = service.crear(datos.emergency_id, actor)
+    except RolNoAutorizado as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except EmergenciaNoCompatible as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    return EvacuationOut.model_validate(orden)
+
+
+def _cambiar_estado_orden(
+    service: OrdenEvacuacionService,
+    orden_id: int,
+    destino: EvacuationStatus,
+    actor: CurrentUser,
+) -> EvacuationOut:
+    try:
+        orden = service.cambiar_estado(orden_id, destino, actor)
+    except RolNoAutorizado as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except OrdenEvacuacionNoEncontrada as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except TransicionNoPermitida as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    return EvacuationOut.model_validate(orden)
+
+
+@router.post(
+    "/evacuations/{orden_id}/issue",
+    response_model=EvacuationOut,
+    summary="Emitir una orden (DRAFT -> ISSUED)",
+    responses=RESPUESTAS_TRANSICION,
+)
+def emitir_orden(
+    orden_id: OrdenIdPath, service: OrdenServiceDEP, actor: ActorDEP
+) -> EvacuationOut:
+    return _cambiar_estado_orden(service, orden_id, EvacuationStatus.ISSUED, actor)
+
+
+@router.post(
+    "/evacuations/{orden_id}/activate",
+    response_model=EvacuationOut,
+    summary="Activar una orden emitida (ISSUED -> ACTIVE)",
+    responses=RESPUESTAS_TRANSICION,
+)
+def activar_orden(
+    orden_id: OrdenIdPath, service: OrdenServiceDEP, actor: ActorDEP
+) -> EvacuationOut:
+    return _cambiar_estado_orden(service, orden_id, EvacuationStatus.ACTIVE, actor)
+
+
+@router.post(
+    "/evacuations/{orden_id}/lift",
+    response_model=EvacuationOut,
+    summary="Levantar una orden activa (ACTIVE -> LIFTED)",
+    responses=RESPUESTAS_TRANSICION,
+)
+def levantar_orden(
+    orden_id: OrdenIdPath, service: OrdenServiceDEP, actor: ActorDEP
+) -> EvacuationOut:
+    return _cambiar_estado_orden(service, orden_id, EvacuationStatus.LIFTED, actor)
+
+
+@router.post(
+    "/evacuations/{orden_id}/cancel",
+    response_model=EvacuationOut,
+    summary="Cancelar una orden (DRAFT o ISSUED -> CANCELLED)",
+    responses=RESPUESTAS_TRANSICION,
+)
+def cancelar_orden(
+    orden_id: OrdenIdPath, service: OrdenServiceDEP, actor: ActorDEP
+) -> EvacuationOut:
+    return _cambiar_estado_orden(service, orden_id, EvacuationStatus.CANCELLED, actor)

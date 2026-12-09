@@ -18,6 +18,8 @@ from crisisops.modules.personnel.schemas import (
     CertificationUpdate,
     CertificationValidityOut,
     EligibilityQuery,
+    RequisitosMisionEntrada,
+    RequisitosMisionTraducidos,
     ResponderCertificationProfile,
     ResponderOut,
     SkillAssign,
@@ -301,4 +303,47 @@ def get_responder_certification_profile(
             reference_date=reference_date,
         )
     except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.put(
+    "/missions/{mission_id}/requirements",
+    response_model=RequisitosMisionTraducidos,
+    status_code=status.HTTP_200_OK,
+    summary="Registrar o actualizar los requisitos de personal de una misión",
+    description=(
+        "Recibe la solicitud de operaciones (Grupo D) con el nivel de riesgo y los perfiles "
+        "requeridos, la traduce a competencias exigidas y dotación mínima y reemplaza los "
+        "criterios vigentes de la misión."
+    ),
+)
+def upsert_mission_requirements(
+    mission_id: int,
+    solicitud: RequisitosMisionEntrada,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> RequisitosMisionTraducidos:
+    if solicitud.mision_id != mission_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="El identificador de la misión no coincide con el de la ruta.",
+        )
+    try:
+        return service.actualizar_requisitos_mision(solicitud)
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/missions/{mission_id}/requirements",
+    response_model=RequisitosMisionTraducidos,
+    status_code=status.HTTP_200_OK,
+    summary="Consultar los criterios de selección de personal vigentes de una misión",
+)
+def get_mission_requirements(
+    mission_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> RequisitosMisionTraducidos:
+    try:
+        return service.obtener_requisitos_mision(mission_id)
+    except PersonnelNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
