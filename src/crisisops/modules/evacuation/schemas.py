@@ -1,13 +1,15 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from crisisops.modules.evacuation.models import (
     AlertAudience,
     AlertStatus,
     AlertType,
     EvacuationStatus,
+    NotificationChannel,
+    NotificationStatus,
     ShelterStatus,
 )
 
@@ -137,6 +139,14 @@ class EvacuationOrderDetailOut(BaseModel):
     people_in_motion: int
     updated_at: datetime
     zones: list[EvacuationZoneOut]
+
+
+class InstruccionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mensaje: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="Instrucciones de evacuación para los civiles.")
 
 
 class AlertIn(BaseModel):

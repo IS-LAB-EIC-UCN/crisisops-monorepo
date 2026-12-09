@@ -60,6 +60,14 @@ class OrdenEvacuacionNoEditable(DomainError):
         )
 
 
+class OrdenEvacuacionNoActiva(DomainError):
+    def __init__(self, orden_id: int, estado: str) -> None:
+        super().__init__(
+            f"La orden de evacuación {orden_id} está en estado {estado}; "
+            "solo se registran instrucciones para órdenes ACTIVE."
+        )
+
+
 class ZonaNoAfectada(DomainError):
     def __init__(self, emergency_id: str, zonas: list[str]) -> None:
         zonas_texto = ", ".join(zonas)

@@ -11,6 +11,7 @@ from crisisops.modules.evacuation.models import (
     EvacuationOrder,
     EvacuationStatus,
     EvacuationZone,
+    NotificationAttempt,
     PeopleMovement,
     Shelter,
     ShelterAdmission,

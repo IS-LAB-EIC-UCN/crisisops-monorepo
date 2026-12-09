@@ -9,6 +9,7 @@ from crisisops.modules.evacuation.exceptions import (
     AlertaNoEncontrada,
     GrupoANoDisponible,
     OcupacionInconsistente,
+    OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEditable,
     OrdenEvacuacionNoEncontrada,
     ReasignacionMismoRefugio,
@@ -318,6 +319,29 @@ class EvacuationZoneService:
             nuevas = [zona for zona in zonas if zona not in existentes]
             if nuevas:
                 self.repository.agregar_zonas(orden_id, nuevas)
+
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        orden_actualizada = self.repository.get_orden_con_zonas(orden_id)
+        if orden_actualizada is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        return EvacuationOrderDetailOut.model_validate(orden_actualizada)
+
+    def obtener_orden(self, orden_id: int) -> EvacuationOrderDetailOut:
+        """Consulta una orden de evacuación con su fase actual y sus zonas asociadas."""
+        orden = self.repository.get_orden_con_zonas(orden_id)
+        if orden is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        return EvacuationOrderDetailOut.model_validate(orden)
+
+
+class InstruccionesService:
+    def __init__(self, repository: InstruccionesRepository, canal: CanalNotificacion) -> None:
+        self.repository = repository
+        self.canal = canal
 
             self.repository.confirmar()
         except Exception:
