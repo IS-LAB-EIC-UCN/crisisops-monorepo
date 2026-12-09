@@ -84,6 +84,7 @@ def upgrade() -> None:
         sa.Column("actor", sa.String(length=100), nullable=False),
         sa.Column("previous_status", sa.String(length=20), nullable=True),
         sa.Column("new_status", sa.String(length=20), nullable=True),
+        sa.Column("reason", sa.String(length=500), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
