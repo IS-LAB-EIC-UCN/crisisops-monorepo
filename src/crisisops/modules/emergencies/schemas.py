@@ -148,4 +148,18 @@ class HistoryEntry(BaseModel):
     severity_after: Severity | None
     reason: str | None
     changes: dict[str, Any] | None
-    
+
+
+class FieldComparison(BaseModel):
+    field: str
+    initial_value: Any
+    current_value: Any
+    changed: bool
+    changes_count: int
+
+
+class EmergencyOverview(BaseModel):
+    current: EmergencyRead
+    history: list[HistoryEntry]
+    comparison: list[FieldComparison]
+    total_events: int
