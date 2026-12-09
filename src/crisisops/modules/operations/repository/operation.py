@@ -10,8 +10,9 @@ from crisisops.shared.enums import Priority
 class OperationsRepository:
     """Acceso a persistencia del módulo operations."""
 
-    def __init__(self, db_session: Session) -> None:
+    def __init__(self, db_session: Session, actor: str = "system") -> None:
         self.db = db_session
+        self.actor = actor
 
     # HU-01: operaciones
 
@@ -43,16 +44,17 @@ class OperationsRepository:
         mission_id: int | None = None,
         previous_status: str | None = None,
         new_status: str | None = None,
-        actor: str = "system",
+        reason: str | None = None,
     ) -> OperationLog:
         """Guarda un evento en la misma transacción del cambio que lo produce."""
         operation_log = OperationLog(
             operation_id=operation_id,
             mission_id=mission_id,
             event_type=event_type,
-            actor=actor,
+            actor=self.actor,
             previous_status=previous_status,
             new_status=new_status,
+            reason=reason,
             created_at=datetime.now(UTC),
         )
         self.db.add(operation_log)

@@ -1,7 +1,7 @@
 from functools import partial
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Header
 from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
@@ -32,12 +32,28 @@ from crisisops.modules.operations.service.operation import OperationsService
 from crisisops.modules.operations.service.readjustment import MissionReadjustmentService
 from crisisops.modules.operations.service.reservation import ReservationService
 
+ACTOR_PATTERN = r"^[A-Za-z0-9_.-]{3,50}$"
+
+
+def get_actor(
+    x_actor: Annotated[
+        str | None,
+        Header(pattern=ACTOR_PATTERN, description="Usuario que hace la acción (bitácora)."),
+    ] = None,
+) -> str:
+    """Quién hace la acción, para dejarlo en la bitácora; sin cabecera queda como system."""
+    return x_actor or "system"
+
+
+ActorDEP = Annotated[str, Depends(get_actor)]
+
 
 def get_operations_service(
     db: Annotated[Session, Depends(get_db)],
+    actor: ActorDEP,
 ) -> OperationsService:
     """Crea el caso de uso para cada petición usando el repositorio local."""
-    repository = OperationsRepository(db)
+    repository = OperationsRepository(db, actor)
     return OperationsService(
         partial(get_emergency_status_from_group_a, db),
         repository,
@@ -48,9 +64,10 @@ def get_operations_service(
 
 def get_missions_service(
     db: Annotated[Session, Depends(get_db)],
+    actor: ActorDEP,
 ) -> MissionsService:
     """Igual que get_operations_service, pero con el service y repositorio de misiones."""
-    repository = MissionsRepository(db)
+    repository = MissionsRepository(db, actor)
     return MissionsService(
         partial(get_emergency_status_from_group_a, db),
         repository,
@@ -61,10 +78,11 @@ def get_missions_service(
 
 def get_reservation_service(
     db: Annotated[Session, Depends(get_db)],
+    actor: ActorDEP,
 ) -> ReservationService:
     """Reserva de misiones (HU-04) con las integraciones de Grupo B y C."""
     return ReservationService(
-        AssignmentsRepository(db),
+        AssignmentsRepository(db, actor),
         get_available_resources=partial(get_available_resources_from_group_b, db),
         reserve_resource=reserve_resource_in_group_b,
         release_resource=release_resource_in_group_b,
@@ -87,14 +105,17 @@ def get_availability_service(
 
 def get_lifecycle_service(
     db: Annotated[Session, Depends(get_db)],
+    actor: ActorDEP,
 ) -> MissionLifecycleService:
     """Cambios de estado de una misión (HU-05)."""
-    return MissionLifecycleService(AssignmentsRepository(db))
+    return MissionLifecycleService(AssignmentsRepository(db, actor))
 
 
-def get_dispatch_service(db: Annotated[Session, Depends(get_db)]) -> DispatchService:
+def get_dispatch_service(
+    db: Annotated[Session, Depends(get_db)], actor: ActorDEP
+) -> DispatchService:
     return DispatchService(
-        AssignmentsRepository(db),
+        AssignmentsRepository(db, actor),
         partial(get_emergency_status_from_group_a, db),
         deploy_resource_in_group_b,
         undo_deploy_resource_in_group_b,
@@ -103,9 +124,11 @@ def get_dispatch_service(db: Annotated[Session, Depends(get_db)]) -> DispatchSer
     )
 
 
-def get_closure_service(db: Annotated[Session, Depends(get_db)]) -> MissionClosureService:
+def get_closure_service(
+    db: Annotated[Session, Depends(get_db)], actor: ActorDEP
+) -> MissionClosureService:
     return MissionClosureService(
-        AssignmentsRepository(db),
+        AssignmentsRepository(db, actor),
         release_resource_in_group_b,
         release_assignment_in_group_c,
     )
@@ -113,10 +136,11 @@ def get_closure_service(db: Annotated[Session, Depends(get_db)]) -> MissionClosu
 
 def get_readjustment_service(
     db: Annotated[Session, Depends(get_db)],
+    actor: ActorDEP,
 ) -> MissionReadjustmentService:
     """Reajuste de misiones (HU-10)."""
     return MissionReadjustmentService(
-        AssignmentsRepository(db),
+        AssignmentsRepository(db, actor),
         release_resource_in_group_b,
         release_assignment_in_group_c,
     )
