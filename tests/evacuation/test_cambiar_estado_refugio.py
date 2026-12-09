@@ -3,6 +3,11 @@ import pytest
 from crisisops.modules.evacuation.models import Shelter, ShelterAdmission
 
 
+@pytest.fixture(autouse=True)
+def evacuado_registrado(crear_evacuado):
+    return crear_evacuado("CIV-001")
+
+
 def url_estado(refugio_id: int) -> str:
     return f"/api/v1/evacuation/shelters/{refugio_id}/status"
 

@@ -1,62 +1,3 @@
-
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
-
-from crisisops.core.database import Base, get_db
-from crisisops.main import app
-from crisisops.modules.evacuation.models import (
-    EvacueeRecord,
-    FamilyGroup,
-)
-
-
-@pytest.fixture()
-def db_session():
-    engine = create_engine(
-        "sqlite+pysqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-
-    Base.metadata.create_all(
-        bind=engine,
-        tables=[
-            FamilyGroup.__table__,
-            EvacueeRecord.__table__,
-        ],
-    )
-
-    session = sessionmaker(
-        bind=engine,
-        expire_on_commit=False,
-    )()
-
-    yield session
-
-    session.close()
-    Base.metadata.drop_all(
-        bind=engine,
-        tables=[
-            EvacueeRecord.__table__,
-            FamilyGroup.__table__,
-        ],
-    )
-    engine.dispose()
-
-
-@pytest.fixture()
-def client(db_session):
-    app.dependency_overrides[get_db] = lambda: db_session
-
-    with TestClient(app) as test_client:
-        yield test_client
-
-    app.dependency_overrides.clear()
-
-
 def test_registrar_grupo_familiar(client):
     response = client.post(
         "/api/v1/evacuation/family-groups",
@@ -210,3 +151,34 @@ def test_asignacion_repetida_al_mismo_grupo(client):
 
     assert primera.status_code == 200
     assert segunda.status_code == 200
+
+
+def test_asignar_evacuado_inexistente_responde_404(client):
+    grupo = client.post(
+        "/api/v1/evacuation/family-groups",
+        json={"family_group_code": "FAM-001"},
+    ).json()
+
+    response = client.patch(
+        "/api/v1/evacuation/evacuees/EVA-404/family-group",
+        json={"family_group_id": grupo["id"]},
+    )
+
+    assert response.status_code == 404
+    assert "no está registrado" in response.json()["detail"]
+
+
+def test_datos_invalidos_responden_422(client):
+    sin_codigo = client.post("/api/v1/evacuation/evacuees", json={})
+    campo_extra = client.post(
+        "/api/v1/evacuation/evacuees",
+        json={"evacuee_code": "EVA-001", "nombre": "Juan"},
+    )
+    grupo_invalido = client.post(
+        "/api/v1/evacuation/evacuees",
+        json={"evacuee_code": "EVA-001", "family_group_id": 0},
+    )
+
+    assert sin_codigo.status_code == 422
+    assert campo_extra.status_code == 422
+    assert grupo_invalido.status_code == 422

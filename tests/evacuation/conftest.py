@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -8,6 +8,8 @@ from crisisops.core.database import Base, get_db
 from crisisops.main import app
 from crisisops.modules.evacuation.models import (
     EvacuationOrder,
+    EvacueeRecord,
+    FamilyGroup,
     NotificationAttempt,
     PeopleMovement,
     Shelter,
@@ -18,6 +20,8 @@ TABLAS_EVACUACION = [
     EvacuationOrder.__table__,
     Shelter.__table__,
     PeopleMovement.__table__,
+    FamilyGroup.__table__,
+    EvacueeRecord.__table__,
     ShelterAdmission.__table__,
     NotificationAttempt.__table__,
 ]
@@ -63,10 +67,26 @@ def crear_refugio(db_session):
 
 
 @pytest.fixture()
-def crear_admision(db_session):
+def crear_evacuado(db_session):
+    def _crear(codigo: str = "CIV-001") -> EvacueeRecord:
+        evacuado = db_session.scalar(
+            select(EvacueeRecord).where(EvacueeRecord.evacuee_code == codigo)
+        )
+        if evacuado is None:
+            evacuado = EvacueeRecord(evacuee_code=codigo)
+            db_session.add(evacuado)
+            db_session.commit()
+        return evacuado
+
+    return _crear
+
+
+@pytest.fixture()
+def crear_admision(db_session, crear_evacuado):
     def _crear(
         refugio: Shelter, personas: int = 1, codigo: str = "CIV-001", estado: str = "ACTIVE"
     ) -> ShelterAdmission:
+        crear_evacuado(codigo)
         admision = ShelterAdmission(
             shelter_id=refugio.id, evacuee_code=codigo, people_count=personas, status=estado
         )
