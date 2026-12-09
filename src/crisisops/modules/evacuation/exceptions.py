@@ -58,3 +58,11 @@ class OrdenEvacuacionNoActiva(DomainError):
             f"La orden de evacuación {orden_id} está en estado {estado}; "
             "solo se registran instrucciones para órdenes ACTIVE."
         )
+
+
+class ReasignacionMismoRefugio(DomainError):
+    def __init__(self, refugio_id: int) -> None:
+        super().__init__(
+            f"La admisión ya está en el refugio {refugio_id}; "
+            "el refugio de destino debe ser distinto al de origen."
+        )
