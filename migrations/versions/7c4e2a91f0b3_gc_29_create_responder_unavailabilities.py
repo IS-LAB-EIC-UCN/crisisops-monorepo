@@ -1,7 +1,7 @@
 """GC-29 create responder_unavailabilities table
 
 Revision ID: 7c4e2a91f0b3
-Revises: 70a1b2c3d4e5
+Revises: 014b8e0fcdd1, 489dbd6e6982
 Create Date: 2026-12-08 10:00:00.000000
 """
 from collections.abc import Sequence
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "7c4e2a91f0b3"
-down_revision: str | Sequence[str] | None = "70a1b2c3d4e5"
+down_revision: str | Sequence[str] | None = ("014b8e0fcdd1", "489dbd6e6982")
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

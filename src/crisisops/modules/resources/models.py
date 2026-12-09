@@ -6,7 +6,7 @@ decisión arquitectónica común documentada.
 
 from datetime import date
 
-from sqlalchemy import Date, Float, ForeignKey, Integer, String
+from sqlalchemy import Date, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from crisisops.core.database import Base
@@ -32,6 +32,7 @@ class implementos(Base):
 
 class Vehiculo(Base):
     __tablename__ = 'vehiculos'
+    __table_args__ = (UniqueConstraint('patente', name='uq_vehiculos_patente'),)
 
     id_recursos: Mapped[int] = mapped_column(Integer, ForeignKey('recursos.id'), primary_key=True)
     patente: Mapped[str] = mapped_column(String(20), nullable=False)

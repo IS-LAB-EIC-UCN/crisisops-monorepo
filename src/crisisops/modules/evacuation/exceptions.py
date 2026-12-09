@@ -45,3 +45,45 @@ class RefugioNoHabilitado(DomainError):
             f"El refugio {refugio_id} está en estado {estado} y no admite ingresos; "
             "debe estar OPEN para registrar admisiones."
         )
+
+
+class OrdenEvacuacionNoEncontrada(DomainError):
+    def __init__(self, orden_id: int) -> None:
+        super().__init__(f"Orden de evacuación con id {orden_id} no encontrada.")
+
+
+class OrdenEvacuacionNoActiva(DomainError):
+    def __init__(self, orden_id: int, estado: str) -> None:
+        super().__init__(
+            f"La orden de evacuación {orden_id} está en estado {estado}; "
+            "solo se registran instrucciones para órdenes ACTIVE."
+        )
+
+
+class ReasignacionMismoRefugio(DomainError):
+    def __init__(self, refugio_id: int) -> None:
+        super().__init__(
+            f"La admisión ya está en el refugio {refugio_id}; "
+            "el refugio de destino debe ser distinto al de origen."
+        )
+
+
+class RolNoAutorizado(DomainError):
+    def __init__(self, rol: str) -> None:
+        super().__init__(f"El rol {rol} no puede gestionar órdenes de evacuación.")
+
+
+class EmergenciaNoCompatible(DomainError):
+    def __init__(self, emergency_id: int, estado: str | None) -> None:
+        motivo = "no existe" if estado is None else f"está en estado {estado}"
+        super().__init__(
+            f"No se puede crear la orden: la emergencia {emergency_id} {motivo}."
+        )
+
+
+class TransicionNoPermitida(DomainError):
+    def __init__(self, orden_id: int, estado: str, destino: str) -> None:
+        super().__init__(
+            f"La orden de evacuación {orden_id} está en estado {estado} "
+            f"y no puede pasar a {destino}."
+        )
