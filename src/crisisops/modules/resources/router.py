@@ -101,9 +101,7 @@ def registrar_recurso(datos: RecursoIn, service: ServiceDEP) -> ImplementoOut | 
     try:
         return service.registrar_recurso(datos)
     except DomainError as error:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)
-        ) from error
+        raise _error_http(error) from error
 
 
 # POST /resources/validacion
