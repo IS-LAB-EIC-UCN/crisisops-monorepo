@@ -192,3 +192,41 @@ class ReasignacionRepository:
 
     def deshacer(self) -> None:
         self.db.rollback()
+
+
+class ShelterRepository:
+    """Persistencia para el registro y administración de refugios (HU-09)."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def crear_refugio(
+        self,
+        nombre: str,
+        ubicacion: str,
+        capacidad: int,
+    ) -> Shelter:
+        refugio = Shelter(
+            name=nombre,
+            location=ubicacion,
+            capacity=capacidad,
+            current_occupancy=0,
+            status=ShelterStatus.PLANNED.value,
+        )
+        self.db.add(refugio)
+        self.db.flush()
+        return refugio
+
+    def get_refugio_bloqueado(self, refugio_id: int) -> Shelter | None:
+        stmt = (
+            select(Shelter)
+            .where(Shelter.id == refugio_id)
+            .with_for_update()
+        )
+        return self.db.scalars(stmt).first()
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()

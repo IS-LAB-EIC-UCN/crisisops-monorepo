@@ -66,3 +66,10 @@ class ReasignacionMismoRefugio(DomainError):
             f"La admisión ya está en el refugio {refugio_id}; "
             "el refugio de destino debe ser distinto al de origen."
         )
+
+class CapacidadInferiorOcupacion(DomainError):
+    def __init__(self, refugio_id: int, capacidad: int, ocupacion: int) -> None:
+        super().__init__(
+            f"No se puede establecer la capacidad del refugio {refugio_id} "
+            f"en {capacidad}: su ocupación actual es {ocupacion}."
+        )

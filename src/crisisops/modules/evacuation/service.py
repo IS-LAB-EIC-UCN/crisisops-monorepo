@@ -4,6 +4,7 @@ from fastapi import HTTPException, status
 
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
+    CapacidadInferiorOcupacion,
     OcupacionInconsistente,
     OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEncontrada,
@@ -27,6 +28,7 @@ from crisisops.modules.evacuation.repository import (
     InstruccionesRepository,
     ReasignacionRepository,
     SalidaRepository,
+    ShelterRepository,
     SituacionRepository,
 )
 from crisisops.modules.evacuation.schemas import (
@@ -38,6 +40,9 @@ from crisisops.modules.evacuation.schemas import (
     ReasignacionOut,
     RefugioDisponibleOut,
     SalidaOut,
+    ShelterCapacityUpdateIn,
+    ShelterCreateIn,
+    ShelterOut,
     SituacionRefugioOut,
 )
 
@@ -388,3 +393,53 @@ class ReasignacionService:
             estado_origen=ShelterStatus(origen.status),
             estado_destino=ShelterStatus(destino.status),
         )
+
+class ShelterService:
+    """Reglas de negocio para el registro y administración de refugios (HU-09)."""
+
+    def __init__(self, repository: ShelterRepository) -> None:
+        self.repository = repository
+
+    def registrar_refugio(self, datos: ShelterCreateIn) -> ShelterOut:
+        try:
+            refugio = self.repository.crear_refugio(
+                nombre=datos.name,
+                ubicacion=datos.location,
+                capacidad=datos.capacity,
+            )
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return ShelterOut.model_validate(refugio)
+
+    def actualizar_capacidad(
+        self, refugio_id: int, datos: ShelterCapacityUpdateIn
+    ) -> ShelterOut:
+        try:
+            refugio = self.repository.get_refugio_bloqueado(refugio_id)
+
+            if refugio is None:
+                raise RefugioNoEncontrado(refugio_id)
+
+            if datos.capacity < refugio.current_occupancy:
+                raise CapacidadInferiorOcupacion(
+                    refugio_id=refugio_id,
+                    capacidad=datos.capacity,
+                    ocupacion=refugio.current_occupancy,
+                )
+
+            refugio.capacity = datos.capacity
+
+            if refugio.current_occupancy >= refugio.capacity:
+                refugio.status = ShelterStatus.FULL.value
+            elif refugio.status == ShelterStatus.FULL.value:
+                refugio.status = ShelterStatus.OPEN.value
+
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return ShelterOut.model_validate(refugio)
