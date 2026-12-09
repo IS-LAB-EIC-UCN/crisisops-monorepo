@@ -28,6 +28,8 @@ class Mission(Base):
     status: Mapped[MissionStatus] = mapped_column(
         enum_column(MissionStatus), nullable=False, default=MissionStatus.PLANNED
     )
+    planned_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    planned_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
