@@ -167,7 +167,8 @@ class EmergenciesService:
         # tenga los campos requeridos para su validación,
         # en el caso que no lo tenga devuelve
         # un diccionario con los campos requeridos o faltantes
-        schemas_validate_emergency(emergency)
+        if decision.approved:  
+            schemas_validate_emergency(emergency)
 
         # Almacena el status VALIDATED en el caso que la decision sea True,
         # en caso contario REJECTED.
