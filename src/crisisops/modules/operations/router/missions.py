@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.operations.dependencies import (
+    AvailabilityServiceDEP,
     ClosureServiceDEP,
     DispatchServiceDEP,
     LifecycleServiceDEP,
@@ -13,6 +14,7 @@ from crisisops.modules.operations.dependencies import (
 )
 from crisisops.modules.operations.models import MissionResourceRequirement, MissionStatus
 from crisisops.modules.operations.schemas.assignment import AssignmentResponse
+from crisisops.modules.operations.schemas.availability import MissionAvailabilityResponse
 from crisisops.modules.operations.schemas.mission import (
     MissionCancel,
     MissionCreate,
@@ -131,6 +133,28 @@ def get_mission_by_id(
         ) from error
 
     return MissionResponse.model_validate(mission)
+
+
+@router.get(
+    "/missions/{mission_id}/availability",
+    response_model=MissionAvailabilityResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Misión no encontrada."},
+        409: {"description": "La misión no tiene hora de inicio y de término."},
+        503: {"description": "Grupo B o C no respondió."},
+    },
+    summary="Consultar si una misión puede reservarse, sin reservar nada",
+)
+def get_mission_availability(
+    mission_id: int,
+    service: AvailabilityServiceDEP,
+) -> MissionAvailabilityResponse:
+    """Pregunta a Grupo B y C qué hay libre para cada requisito; no reserva ni guarda."""
+    try:
+        return service.check(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
 
 
 @router.post(

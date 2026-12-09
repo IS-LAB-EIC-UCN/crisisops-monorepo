@@ -23,6 +23,7 @@ from crisisops.modules.operations.integrations import (
 from crisisops.modules.operations.repository.assignment import AssignmentsRepository
 from crisisops.modules.operations.repository.mission import MissionsRepository
 from crisisops.modules.operations.repository.operation import OperationsRepository
+from crisisops.modules.operations.service.availability import AvailabilityService
 from crisisops.modules.operations.service.closure import MissionClosureService
 from crisisops.modules.operations.service.dispatch import DispatchService
 from crisisops.modules.operations.service.lifecycle import MissionLifecycleService
@@ -73,6 +74,17 @@ def get_reservation_service(
     )
 
 
+def get_availability_service(
+    db: Annotated[Session, Depends(get_db)],
+) -> AvailabilityService:
+    """Consulta de disponibilidad (HU-03) con las consultas reales de Grupo B y C."""
+    return AvailabilityService(
+        AssignmentsRepository(db),
+        get_available_resources=partial(get_available_resources_from_group_b, db),
+        get_eligible_responders=partial(get_eligible_responders_from_group_c, db),
+    )
+
+
 def get_lifecycle_service(
     db: Annotated[Session, Depends(get_db)],
 ) -> MissionLifecycleService:
@@ -113,6 +125,7 @@ def get_readjustment_service(
 ServiceDEP = Annotated[OperationsService, Depends(get_operations_service)]
 MissionsServiceDEP = Annotated[MissionsService, Depends(get_missions_service)]
 ReservationServiceDEP = Annotated[ReservationService, Depends(get_reservation_service)]
+AvailabilityServiceDEP = Annotated[AvailabilityService, Depends(get_availability_service)]
 LifecycleServiceDEP = Annotated[MissionLifecycleService, Depends(get_lifecycle_service)]
 DispatchServiceDEP = Annotated[DispatchService, Depends(get_dispatch_service)]
 ClosureServiceDEP = Annotated[MissionClosureService, Depends(get_closure_service)]

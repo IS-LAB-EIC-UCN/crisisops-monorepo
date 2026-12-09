@@ -113,3 +113,9 @@ class AssignmentAlreadyReleased(DomainError):
     """La asignación ya había sido liberada."""
 
     status_code = 409
+
+
+class AvailabilityUnavailable(DomainError):
+    """Grupo B o C no respondió al consultar la disponibilidad de una misión."""
+
+    status_code = 503
