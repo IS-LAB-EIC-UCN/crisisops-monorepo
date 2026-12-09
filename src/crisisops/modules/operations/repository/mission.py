@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -22,12 +24,16 @@ class MissionsRepository(OperationsRepository):
         name: str,
         priority: Priority,
         status: MissionStatus,
+        planned_start_at: datetime | None = None,
+        planned_end_at: datetime | None = None,
     ) -> Mission:
         mission = Mission(
             operation_id=operation_id,
             name=name,
             priority=priority,
             status=status,
+            planned_start_at=planned_start_at,
+            planned_end_at=planned_end_at,
         )
         self.db.add(mission)
         self.db.flush()
