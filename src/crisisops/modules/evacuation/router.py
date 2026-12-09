@@ -7,6 +7,7 @@ from crisisops.core.database import get_db
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     OcupacionInconsistente,
+    ReasignacionMismoRefugio,
     RefugioNoEncontrado,
     RefugioNoHabilitado,
     RefugioSinCupos,
@@ -16,6 +17,7 @@ from crisisops.modules.evacuation.models import EvacuationStatus
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
+    ReasignacionRepository,
     SalidaRepository,
     SituacionRepository,
 )
@@ -25,6 +27,9 @@ from crisisops.modules.evacuation.schemas import (
     EstadoRefugioIn,
     EstadoRefugioOut,
     EvacuationOut,
+    ReasignacionIn,
+    ReasignacionOut,
+    RefugioDisponibleOut,
     SalidaIn,
     SalidaOut,
     SituacionRefugioOut,
@@ -32,6 +37,7 @@ from crisisops.modules.evacuation.schemas import (
 from crisisops.modules.evacuation.service import (
     AdmisionService,
     EstadoRefugioService,
+    ReasignacionService,
     SalidaService,
     SituacionService,
 )
@@ -163,3 +169,54 @@ def cambiar_estado_refugio(
         return service.cambiar_estado(refugio_id=refugio_id, nuevo_estado=datos.status)
     except RefugioNoEncontrado as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+
+
+def get_reasignacion_service(db: Annotated[Session, Depends(get_db)]) -> ReasignacionService:
+    return ReasignacionService(ReasignacionRepository(db))
+
+
+@router.get(
+    "/shelters/available",
+    response_model=list[RefugioDisponibleOut],
+    status_code=status.HTTP_200_OK,
+    summary="Consultar refugios con cupos para una cantidad de personas",
+)
+def listar_refugios_disponibles(
+    service: Annotated[ReasignacionService, Depends(get_reasignacion_service)],
+    personas: Annotated[
+        int, Query(ge=1, description="Cantidad de personas que se necesita ubicar")
+    ] = 1,
+) -> list[RefugioDisponibleOut]:
+    return service.listar_disponibles(personas=personas)
+
+
+@router.post(
+    "/shelters/{refugio_id}/admissions/{admision_id}/reassign",
+    response_model=ReasignacionOut,
+    status_code=status.HTTP_200_OK,
+    summary="Reasignar una admisión activa a otro refugio con cupos",
+    responses={
+        404: {"description": "Refugio o admisión no encontrados"},
+        409: {"description": "El destino no admite ingresos, no tiene cupos o es el mismo refugio"},
+    },
+)
+def reasignar_admision(
+    refugio_id: Annotated[int, Path(gt=0, description="ID del refugio de origen")],
+    admision_id: Annotated[int, Path(gt=0, description="ID de la admisión a reasignar")],
+    datos: ReasignacionIn,
+    service: Annotated[ReasignacionService, Depends(get_reasignacion_service)],
+) -> ReasignacionOut:
+    try:
+        return service.reasignar(
+            refugio_id=refugio_id, admision_id=admision_id, destino_id=datos.destino_id
+        )
+    except (RefugioNoEncontrado, AdmisionNoEncontrada) as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except (
+        SalidaYaRegistrada,
+        OcupacionInconsistente,
+        RefugioNoHabilitado,
+        RefugioSinCupos,
+        ReasignacionMismoRefugio,
+    ) as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
