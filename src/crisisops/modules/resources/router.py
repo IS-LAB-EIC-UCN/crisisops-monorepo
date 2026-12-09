@@ -1,16 +1,18 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import (
-    ImplementoIn,
+    ENTERO_MAXIMO_BD,
     ImplementoOut,
+    RecursoIn,
     ResourceDetailOut,
     ResourceType,
+    VehiculoOut,
 )
 from crisisops.modules.resources.service import ResourcesService
 
@@ -22,6 +24,13 @@ def obtener_servicio_recursos(db: Annotated[Session, Depends(get_db)]) -> Resour
     return ResourcesService(repository)
 
 ServiceDEP = Annotated[ResourcesService, Depends(obtener_servicio_recursos)]
+
+
+def _error_http(error: DomainError) -> HTTPException:
+    # Los DomainError genéricos de core no traen status_code; esos se responden con 400.
+    codigo = getattr(error, "status_code", status.HTTP_400_BAD_REQUEST)
+    return HTTPException(status_code=codigo, detail=str(error))
+
 
 @router.get("/health")
 def module_health() -> dict[str, str]:
@@ -60,20 +69,26 @@ def get_recursos_disponibles(
 )
 def get_recurso_por_id(
     service: ServiceDEP,
-    id: int,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
 ) -> ResourceDetailOut:
-    return service.obtener_recurso_por_id(id_recurso=id)
+    try:
+        return service.obtener_recurso_por_id(id_recurso=id)
+    except DomainError as error:
+        raise _error_http(error) from error
 
 # POST /resources
 @router.post(
     "",
-    response_model=ImplementoOut,
-    status_code= status.HTTP_201_CREATED,
-    responses={400: {"description": "Estado inicial inválido"}},
-    summary="Registrar un nuevo recurso con su ficha",
+    response_model=ImplementoOut | VehiculoOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"description": "Estado inicial no permitido para un recurso nuevo"},
+        409: {"description": "Ya existe un vehículo con esa patente"},
+    },
+    summary="Registrar un nuevo recurso (implemento o vehículo) con su ficha",
 )
-def registrar_recurso(datos: ImplementoIn, service: ServiceDEP) -> ImplementoOut:
+def registrar_recurso(datos: RecursoIn, service: ServiceDEP) -> ImplementoOut | VehiculoOut:
     try:
-        return service.registrar_implemento(datos)
+        return service.registrar_recurso(datos)
     except DomainError as error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+        raise _error_http(error) from error
