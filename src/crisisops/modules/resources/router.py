@@ -10,6 +10,7 @@ from crisisops.modules.resources.integrations import validar_certificacion_en_gr
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import (
     ENTERO_MAXIMO_BD,
+    CambioEstadoOut,
     ImplementoOut,
     RecursoIn,
     ResourceDetailOut,
@@ -128,4 +129,24 @@ def validar_certificacion(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
         ) from error
+        raise _error_http(error) from error
+
+# POST /resources/{id}/desplegar
+@router.post(
+    "/{id}/desplegar",
+    response_model=CambioEstadoOut,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está reservado"},
+    },
+    summary="Desplegar un recurso reservado",
+)
+def desplegar_recurso(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> CambioEstadoOut:
+    try:
+        return service.desplegar(id)
+    except DomainError as error:
         raise _error_http(error) from error

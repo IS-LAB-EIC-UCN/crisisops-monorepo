@@ -70,8 +70,13 @@ class VehiculoOut(ResourceBaseOut):
     altura: float
 
 
-class ImplementoIn(BaseModel):
-    nombreRecurso: str = Field(min_length=1, max_length=100)
+class CambioEstadoOut(BaseModel):
+    idRecurso: int
+    nombreRecurso: str
+    estadoAnterior: str
+    estadoActual: str
+
+
 class RecursoBaseIn(BaseModel):
     nombreRecurso: TextoObligatorio
     estadoRecurso: ResourceStatus

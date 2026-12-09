@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -78,3 +78,21 @@ class ResourcesRepository:
     def existe_patente(self, patente: str) -> bool:
         consulta = select(Vehiculo.id_recursos).where(Vehiculo.patente == patente)
         return self.db.scalar(consulta) is not None
+
+    def cambiar_estado(self, id_recurso: int, desde: str, hacia: str) -> bool:
+        # Solo actualiza si el recurso sigue en el estado leído; si otra petición
+        # lo cambió antes, no se toca nada y se devuelve False.
+        try:
+            resultado = self.db.execute(
+                update(Resource)
+                .where(Resource.id == id_recurso, Resource.estado_recurso == desde)
+                .values(estado_recurso=hacia)
+            )
+            if resultado.rowcount != 1:
+                self.db.rollback()
+                return False
+            self.db.commit()
+        except SQLAlchemyError:
+            self.db.rollback()
+            raise
+        return True
