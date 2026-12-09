@@ -48,22 +48,32 @@ class MissionReadjustmentService:
         self.release_resource = release_resource
         self.release_personnel = release_personnel
 
-    def _log(self, mission: Mission, event_type: str, previous: str, new: str) -> None:
+    def _log(
+        self,
+        mission: Mission,
+        event_type: str,
+        previous: str,
+        new: str,
+        reason: str | None = None,
+    ) -> None:
         self.repository.add_log(
             mission.operation_id,
             event_type,
             mission_id=mission.id,
             previous_status=previous,
             new_status=new,
+            reason=reason,
         )
 
-    def change_priority(self, mission_id: int, priority: Priority) -> Mission:
+    def change_priority(self, mission_id: int, priority: Priority, reason: str) -> Mission:
         mission = self.repository.get_mission(mission_id)
         validar_cambio_prioridad(mission_id, mission.status if mission else None)
         try:
             previous = mission.priority
             mission.priority = priority
-            self._log(mission, "MISSION_PRIORITY_CHANGED", previous.value, priority.value)
+            self._log(
+                mission, "MISSION_PRIORITY_CHANGED", previous.value, priority.value, reason
+            )
             self.repository.commit()
         except Exception:
             self.repository.rollback()

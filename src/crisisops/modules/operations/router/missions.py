@@ -213,7 +213,7 @@ def change_mission_priority(
     mission_id: int, payload: MissionPriorityUpdate, service: ReadjustmentServiceDEP
 ) -> MissionResponse:
     try:
-        mission = service.change_priority(mission_id, payload.priority)
+        mission = service.change_priority(mission_id, payload.priority, payload.reason)
     except DomainError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
     return MissionResponse.model_validate(mission)

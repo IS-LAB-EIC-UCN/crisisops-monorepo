@@ -124,10 +124,11 @@ def get_closure_service(
 
 def get_readjustment_service(
     db: Annotated[Session, Depends(get_db)],
+    actor: ActorDEP,
 ) -> MissionReadjustmentService:
     """Reajuste de misiones (HU-10)."""
     return MissionReadjustmentService(
-        AssignmentsRepository(db),
+        AssignmentsRepository(db, actor),
         release_resource_in_group_b,
         release_assignment_in_group_c,
     )
