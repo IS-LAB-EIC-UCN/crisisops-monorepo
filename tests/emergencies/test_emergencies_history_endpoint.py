@@ -88,3 +88,15 @@ def test_history_response_time_for_95_percent_of_requests(client):
         f"Solo {within_three_seconds} de 100 consultas al historial "
         "respondieron en menos de 3 segundos."
     )
+
+
+def test_panel_includes_history_section_and_filters(client):
+    response = client.get(f"{URL}/panel")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert 'id="historyForm"' in response.text
+    assert 'id="history_action"' in response.text
+    assert 'id="history_date_from"' in response.text
+    assert 'id="history_date_to"' in response.text
+    assert "/history" in response.text
