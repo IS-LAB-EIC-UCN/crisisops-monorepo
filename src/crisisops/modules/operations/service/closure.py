@@ -73,7 +73,9 @@ class MissionClosureService:
         validar_cancelacion(mission_id, mission.status if mission else None, reason)
         try:
             self._release(mission)
-            self._cambiar_estado(mission, MissionStatus.CANCELLED, "MISSION_CANCELLED")
+            self._cambiar_estado(
+                mission, MissionStatus.CANCELLED, "MISSION_CANCELLED", reason or None
+            )
             self.repository.commit()
         except Exception:
             self.repository.rollback()
@@ -103,7 +105,9 @@ class MissionClosureService:
             raise
         return mission
 
-    def _cambiar_estado(self, mission: Mission, nuevo: MissionStatus, evento: str) -> None:
+    def _cambiar_estado(
+        self, mission: Mission, nuevo: MissionStatus, evento: str, reason: str | None = None
+    ) -> None:
         """Cambia el estado de la misión y lo deja en la bitácora (HU-08)."""
         anterior = mission.status
         mission.status = nuevo
@@ -113,4 +117,5 @@ class MissionClosureService:
             mission_id=mission.id,
             previous_status=anterior.value,
             new_status=nuevo.value,
+            reason=reason,
         )

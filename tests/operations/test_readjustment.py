@@ -81,13 +81,14 @@ def test_no_libera_asignacion_fuera_de_planned_o_ready(status) -> None:
         validar_liberacion(7, status)
 
 
-def test_cambiar_prioridad_registra_la_anterior_y_la_nueva() -> None:
+def test_cambiar_prioridad_registra_la_anterior_la_nueva_y_el_motivo() -> None:
     service, repository, _, _ = crear_servicio(MissionStatus.IN_PROGRESS)
 
-    result = service.change_priority(7, Priority.CRITICAL)
+    result = service.change_priority(7, Priority.CRITICAL, "El fuego cruzó la ruta")
 
     assert result.priority == Priority.CRITICAL
     assert eventos(repository) == [("MISSION_PRIORITY_CHANGED", "LOW", "CRITICAL")]
+    assert repository.add_log.call_args.kwargs["reason"] == "El fuego cruzó la ruta"
     repository.commit.assert_called_once()
 
 
