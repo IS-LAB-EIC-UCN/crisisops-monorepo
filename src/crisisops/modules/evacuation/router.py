@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
+from crisisops.modules.audit.router import AuditServiceDEP
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     EmergenciaNoCompatible,
@@ -105,16 +106,25 @@ def health_check() -> dict:
     return {"status": "ok"}
 
 
-def get_salida_service(db: Annotated[Session, Depends(get_db)]) -> SalidaService:
-    return SalidaService(SalidaRepository(db))
+def get_salida_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> SalidaService:
+    return SalidaService(SalidaRepository(db), auditoria)
 
 
-def get_admision_service(db: Annotated[Session, Depends(get_db)]) -> AdmisionService:
-    return AdmisionService(AdmisionRepository(db))
+def get_admision_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> AdmisionService:
+    return AdmisionService(AdmisionRepository(db), auditoria)
 
 
-def get_estado_refugio_service(db: Annotated[Session, Depends(get_db)]) -> EstadoRefugioService:
-    return EstadoRefugioService(EstadoRefugioRepository(db))
+def get_estado_refugio_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> EstadoRefugioService:
+    return EstadoRefugioService(EstadoRefugioRepository(db), auditoria)
 
 
 @router.post(
@@ -240,8 +250,11 @@ def consultar_instrucciones(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
 
 
-def get_reasignacion_service(db: Annotated[Session, Depends(get_db)]) -> ReasignacionService:
-    return ReasignacionService(ReasignacionRepository(db))
+def get_reasignacion_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> ReasignacionService:
+    return ReasignacionService(ReasignacionRepository(db), auditoria)
 
 
 @router.get(
@@ -291,10 +304,14 @@ def reasignar_admision(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
 
 
-def get_orden_service(db: Annotated[Session, Depends(get_db)]) -> OrdenEvacuacionService:
+def get_orden_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> OrdenEvacuacionService:
     return OrdenEvacuacionService(
         OrdenEvacuacionRepository(db),
         lambda emergency_id: obtener_estado_emergencia(db, emergency_id),
+        auditoria,
     )
 
 

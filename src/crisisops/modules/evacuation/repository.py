@@ -209,3 +209,6 @@ class OrdenEvacuacionRepository:
 
     def confirmar(self) -> None:
         self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()

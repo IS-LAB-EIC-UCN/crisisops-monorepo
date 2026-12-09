@@ -18,6 +18,7 @@ def test_all_modules_are_wired() -> None:
         "/api/v1/personnel/health",
         "/api/v1/operations/health",
         "/api/v1/evacuation/health",
+        "/api/v1/audit/health",
     ]
     for path in paths:
         response = client.get(path)
