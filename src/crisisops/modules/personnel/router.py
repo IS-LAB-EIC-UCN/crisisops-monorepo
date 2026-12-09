@@ -17,6 +17,8 @@ from crisisops.modules.personnel.schemas import (
     CertificationResponse,
     CertificationUpdate,
     EligibilityQuery,
+    MobilizationDispatchRequest,  # tarea T10.1
+    MobilizationDispatchResponse,  # tarea T10.1
     MobilizationNotificationResponse,
     MobilizationResponseCreate,
     ResponderOut,
@@ -26,6 +28,7 @@ from crisisops.modules.personnel.service import (
     PersonnelNotFoundError,
     PersonnelService,
 )
+
 router = APIRouter(prefix="/personnel", tags=["Grupo C - Personal y brigadas"])
 
 def get_personnel_service(db: Session = Depends(get_db)) -> PersonnelService:  # noqa: B008
@@ -158,7 +161,7 @@ def validate_brigade(
 )
 def list_responder_certifications(
     responder_id: int,
-    service: PersonnelService = Depends(get_personnel_service), 
+    service: PersonnelService = Depends(get_personnel_service), # noqa: B008
 ):
     try:
         return service.list_certifications(responder_id)
@@ -263,3 +266,33 @@ def list_mobilization_notifications(
     service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
 ):
     return service.list_mobilization_notifications(mission_id)
+
+# tarea T10.1
+@router.post(
+    "/missions/{mission_id}/notifications",
+    response_model=MobilizationDispatchResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Enviar alertas simultáneas de movilización a los miembros de una brigada",
+)
+def dispatch_mobilization_notifications(
+    mission_id: int,
+    data: MobilizationDispatchRequest,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+):
+    try:
+        return service.dispatch_mobilization_notifications(mission_id, data)
+    except PersonnelNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        ) from e
+    except MobilizationResponseConflictError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e),
+        ) from e
+    except DomainError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e),
+        ) from e

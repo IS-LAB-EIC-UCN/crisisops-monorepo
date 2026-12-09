@@ -2,7 +2,6 @@ from datetime import datetime
 
 from sqlalchemy import and_, exists, select, update
 
-
 from crisisops.modules.personnel.models import (
     AssignmentStatus,
     Certification,
@@ -198,3 +197,33 @@ class PersonnelRepository:
         )
 
         return list(self.db.scalars(stmt))
+
+    # tarea T10.1
+    def get_responders_by_ids(self, responder_ids: list[int]) -> list[Responder]:
+        """Obtiene los brigadistas correspondientes a una lista de IDs."""
+        if not responder_ids:
+            return []
+        stmt = select(Responder).where(Responder.id.in_(responder_ids))
+        return list(self.db.scalars(stmt))
+
+    def get_existing_mission_notifications_for_responders(
+        self, mission_id: int, responder_ids: list[int]
+    ) -> list[MobilizationNotification]:
+        """Busca notificaciones ya emitidas para esa misión y esos brigadistas."""
+        if not responder_ids:
+            return []
+        stmt = select(MobilizationNotification).where(
+            MobilizationNotification.mission_id == mission_id,
+            MobilizationNotification.responder_id.in_(responder_ids),
+        )
+        return list(self.db.scalars(stmt))
+
+    def create_mobilization_notifications_batch(
+        self, notifications: list[MobilizationNotification]
+    ) -> list[MobilizationNotification]:
+        """Persiste en una única transacción todas las notificaciones de la brigada."""
+        self.db.add_all(notifications)
+        self.db.commit()
+        for notification in notifications:
+            self.db.refresh(notification)
+        return notifications

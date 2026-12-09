@@ -8,14 +8,22 @@ from crisisops.modules.personnel.models import (
     PersonnelAssignment,
     Responder,
 )
+from crisisops.modules.personnel.notifications import (  # tarea T10.1
+    ConcurrentNotificationDispatcher,
+    NotificationPayload,
+)
 from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.schemas import (
     AssignmentCreate,
     CertificationCreate,
     CertificationUpdate,
+    MobilizationDeliveryItem,
+    MobilizationDispatchRequest,
+    MobilizationDispatchResponse,
     MobilizationResponseCreate,
     _to_utc,
 )
+
 
 class PersonnelNotFoundError(DomainError):
     """El brigadista o la certificación solicitados no existen."""
@@ -26,8 +34,13 @@ class MobilizationResponseConflictError(DomainError):
 class PersonnelService: 
     """Casos de uso y reglas de negocio del módulo personnel."""
 
-    def __init__(self, repository: PersonnelRepository):
+    def __init__(self, repository: PersonnelRepository,
+                 notification_dispatcher: ConcurrentNotificationDispatcher | None = None,
+    ):
         self.repository = repository
+        self.notification_dispatcher = (
+            notification_dispatcher or ConcurrentNotificationDispatcher()
+        )
 
     def _assert_no_overlap(
         self,
@@ -275,3 +288,103 @@ class PersonnelService:
     ) -> list[MobilizationNotification]:
 
         return self.repository.get_mobilization_notifications(mission_id)
+    
+    # tarea T10.1
+    def dispatch_mobilization_notifications(
+        self,
+        mission_id: int,
+        data: MobilizationDispatchRequest,
+    ) -> MobilizationDispatchResponse:
+        """Valida la brigada, crea las notificaciones en BD y las envía simultáneamente."""
+        responders = self.repository.get_responders_by_ids(data.responder_ids)
+        responders_by_id = {r.id: r for r in responders}
+
+        missing_ids = [rid for rid in data.responder_ids if rid not in responders_by_id]
+        if missing_ids:
+            raise PersonnelNotFoundError(
+                f"No existen brigadistas con IDs: {missing_ids}."
+            )
+
+        inactive_ids = [
+            rid for rid in data.responder_ids if not responders_by_id[rid].is_active
+        ]
+        if inactive_ids:
+            raise DomainError(
+                f"Los brigadistas {inactive_ids} no se encuentran activos."
+            )
+
+        if data.required_skills:
+            missing_skills = self.validate_brigade_coverage(
+                responder_ids=data.responder_ids,
+                required_skills=data.required_skills,
+            )
+            if missing_skills:
+                raise DomainError(
+                    "La brigada no cubre todas las competencias requeridas: "
+                    f"{missing_skills}."
+                )
+
+        existing = self.repository.get_existing_mission_notifications_for_responders(
+            mission_id=mission_id,
+            responder_ids=data.responder_ids,
+        )
+        if existing:
+            already_notified = sorted({n.responder_id for n in existing})
+            raise MobilizationResponseConflictError(
+                f"Ya existen alertas emitidas para la misión {mission_id} "
+                f"y los brigadistas {already_notified}."
+            )
+
+        notifications = [
+            MobilizationNotification(
+                mission_id=mission_id,
+                responder_id=responder_id,
+            )
+            for responder_id in data.responder_ids
+        ]
+        saved_notifications = self.repository.create_mobilization_notifications_batch(
+            notifications
+        )
+
+        payloads = [
+            NotificationPayload(
+                notification_id=notification.id,
+                mission_id=mission_id,
+                responder_id=notification.responder_id,
+                badge_number=responders_by_id[notification.responder_id].badge_number,
+                responder_name=responders_by_id[notification.responder_id].name,
+                response_token=notification.response_token,
+                message=data.message,
+                channel=data.channel,
+                webhook_url=data.webhook_url,
+            )
+            for notification in saved_notifications
+        ]
+
+        delivery_results, total_latency_ms = self.notification_dispatcher.dispatch_all(
+            payloads
+        )
+        results_by_notif = {res.notification_id: res for res in delivery_results}
+
+        items = [
+            MobilizationDeliveryItem(
+                notification_id=notification.id,
+                responder_id=notification.responder_id,
+                status=notification.status,
+                channel=results_by_notif[notification.id].channel,
+                delivered=results_by_notif[notification.id].delivered,
+                latency_ms=results_by_notif[notification.id].latency_ms,
+                detail=results_by_notif[notification.id].detail,
+            )
+            for notification in saved_notifications
+        ]
+
+        delivered_count = sum(1 for item in items if item.delivered)
+        return MobilizationDispatchResponse(
+            mission_id=mission_id,
+            total_notified=len(items),
+            delivered_count=delivered_count,
+            failed_count=len(items) - delivered_count,
+            total_latency_ms=total_latency_ms,
+            results=items,
+        )

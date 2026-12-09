@@ -25,7 +25,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from crisisops.core.database import Base
 
 
-
 class Responder(Base):
     __tablename__ = "responders"
 
