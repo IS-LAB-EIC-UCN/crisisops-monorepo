@@ -45,3 +45,32 @@ class RefugioNoHabilitado(DomainError):
             f"El refugio {refugio_id} está en estado {estado} y no admite ingresos; "
             "debe estar OPEN para registrar admisiones."
         )
+
+class EvacueeAlreadyExists(DomainError):
+    status_code = 409
+
+    def __init__(self, code: str) -> None:
+        super().__init__(f"El código del evacuado {code} ya existe.")
+
+
+class FamilyGroupAlreadyExists(DomainError):
+    status_code = 409
+
+    def __init__(self, code: str) -> None:
+        super().__init__(f"El código del grupo familiar {code} ya existe.")
+
+
+class FamilyGroupNotFound(DomainError):
+    status_code = 404
+
+    def __init__(self, group_id: int) -> None:
+        super().__init__(f"El grupo familiar con ID {group_id} no existe.")
+
+
+class EvacueeAlreadyAssigned(DomainError):
+    status_code = 409
+
+    def __init__(self, code: str) -> None:
+        super().__init__(
+            f"El evacuado {code} ya pertenece a un grupo familiar."
+        )

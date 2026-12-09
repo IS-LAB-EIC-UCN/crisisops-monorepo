@@ -9,16 +9,23 @@ from crisisops.modules.evacuation.exceptions import (
     RefugioNoHabilitado,
     RefugioSinCupos,
     SalidaYaRegistrada,
+    EvacueeAlreadyAssigned,
+    EvacueeAlreadyExists,
+    FamilyGroupAlreadyExists,
+    FamilyGroupNotFound,
 )
 from crisisops.modules.evacuation.models import (
     AdmissionStatus,
     EvacuationOrder,
     EvacuationStatus,
     ShelterStatus,
+    FamilyGroup,
+    EvacueeRecord,
 )
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
+    EvacueeRepository,
     SalidaRepository,
     SituacionRepository,
 )
@@ -249,3 +256,84 @@ class EstadoRefugioService:
             capacidad=refugio.capacity,
             cupos_disponibles=max(0, refugio.capacity - refugio.current_occupancy),
         )
+
+
+class EvacueeService:
+    def __init__(self, repository: EvacueeRepository) -> None:
+        self.repository = repository
+
+    def registrar_grupo(self, codigo: str) -> FamilyGroup:
+        try:
+            if self.repository.get_family_group_by_code(codigo):
+                raise FamilyGroupAlreadyExists(codigo)
+
+            grupo = FamilyGroup(family_group_code=codigo)
+            self.repository.save_family_group(grupo)
+            self.repository.commit()
+            return grupo
+
+        except Exception:
+            self.repository.rollback()
+            raise
+
+    def registrar_evacuado(
+        self,
+        codigo: str,
+        family_group_id: int | None = None,
+    ) -> EvacueeRecord:
+        try:
+            if self.repository.get_evacuee_by_code(codigo):
+                raise EvacueeAlreadyExists(codigo)
+
+            if family_group_id is not None:
+                grupo = self.repository.get_family_group(family_group_id)
+                if grupo is None:
+                    raise FamilyGroupNotFound(family_group_id)
+
+            evacuado = EvacueeRecord(
+                evacuee_code=codigo,
+                family_group_id=family_group_id,
+            )
+
+            self.repository.save_evacuee(evacuado)
+            self.repository.commit()
+            return evacuado
+
+        except Exception:
+            self.repository.rollback()
+            raise
+
+    def asignar_evacuado_a_grupo(
+        self,
+        codigo: str,
+        family_group_id: int,
+    ) -> EvacueeRecord:
+        try:
+            evacuado = self.repository.get_evacuee_by_code(codigo)
+
+            if evacuado is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="El evacuado no existe.",
+                )
+
+            grupo = self.repository.get_family_group(family_group_id)
+
+            if grupo is None:
+                raise FamilyGroupNotFound(family_group_id)
+
+            if evacuado.family_group_id is not None:
+                if evacuado.family_group_id != family_group_id:
+                    raise EvacueeAlreadyAssigned(codigo)
+
+                return evacuado
+
+            evacuado.family_group_id = family_group_id
+            self.repository.update_evacuee(evacuado)
+            self.repository.commit()
+
+            return evacuado
+
+        except Exception:
+            self.repository.rollback()
+            raise

@@ -11,11 +11,16 @@ from crisisops.modules.evacuation.exceptions import (
     RefugioNoHabilitado,
     RefugioSinCupos,
     SalidaYaRegistrada,
+    EvacueeAlreadyExists,
+    EvacueeAlreadyAssigned,
+    FamilyGroupAlreadyExists,
+    FamilyGroupNotFound,
 )
 from crisisops.modules.evacuation.models import EvacuationStatus
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
+    EvacueeRepository,
     SalidaRepository,
     SituacionRepository,
 )
@@ -25,6 +30,11 @@ from crisisops.modules.evacuation.schemas import (
     EstadoRefugioIn,
     EstadoRefugioOut,
     EvacuationOut,
+    EvacueeCreate,
+    EvacueeOut,
+    FamilyGroupCreate,
+    FamilyGroupOut,
+    EvacueeFamilyGroupAssign,
     SalidaIn,
     SalidaOut,
     SituacionRefugioOut,
@@ -32,6 +42,7 @@ from crisisops.modules.evacuation.schemas import (
 from crisisops.modules.evacuation.service import (
     AdmisionService,
     EstadoRefugioService,
+    EvacueeService,
     SalidaService,
     SituacionService,
 )
@@ -92,6 +103,10 @@ def get_admision_service(db: Annotated[Session, Depends(get_db)]) -> AdmisionSer
 def get_estado_refugio_service(db: Annotated[Session, Depends(get_db)]) -> EstadoRefugioService:
     return EstadoRefugioService(EstadoRefugioRepository(db))
 
+def get_evacuee_service(
+    db: Annotated[Session, Depends(get_db)],
+) -> EvacueeService:
+    return EvacueeService(EvacueeRepository(db))
 
 @router.post(
     "/shelters/{refugio_id}/admissions",
@@ -163,3 +178,68 @@ def cambiar_estado_refugio(
         return service.cambiar_estado(refugio_id=refugio_id, nuevo_estado=datos.status)
     except RefugioNoEncontrado as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+
+
+@router.post(
+    "/family-groups",
+    response_model=FamilyGroupOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar un grupo familiar",
+)
+def registrar_grupo_familiar(
+    datos: FamilyGroupCreate,
+    service: Annotated[EvacueeService, Depends(get_evacuee_service)],
+) -> FamilyGroupOut:
+    try:
+        grupo = service.registrar_grupo(datos.family_group_code)
+        return FamilyGroupOut.model_validate(grupo)
+    except FamilyGroupAlreadyExists as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error),
+        ) from error
+@router.post(
+    "/evacuees",
+    response_model=EvacueeOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar una persona evacuada",
+)
+def registrar_evacuado(
+    datos: EvacueeCreate,
+    service: Annotated[EvacueeService, Depends(get_evacuee_service)],
+) -> EvacueeOut:
+    try:
+        evacuado = service.registrar_evacuado(
+            codigo=datos.evacuee_code,
+            family_group_id=datos.family_group_id,
+        )
+        return EvacueeOut.model_validate(evacuado)
+
+    except (EvacueeAlreadyExists, FamilyGroupNotFound) as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error),
+        ) from error
+
+@router.patch(
+    "/evacuees/{evacuee_code}/family-group",
+    response_model=EvacueeOut,
+    summary="Asignar un evacuado a un grupo familiar",
+)
+def asignar_evacuado_a_grupo(
+    evacuee_code: str,
+    datos: EvacueeFamilyGroupAssign,
+    service: Annotated[EvacueeService, Depends(get_evacuee_service)],
+) -> EvacueeOut:
+    try:
+        evacuado = service.asignar_evacuado_a_grupo(
+            codigo=evacuee_code,
+            family_group_id=datos.family_group_id,
+        )
+        return EvacueeOut.model_validate(evacuado)
+
+    except (FamilyGroupNotFound, EvacueeAlreadyAssigned) as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error),
+        ) from error
