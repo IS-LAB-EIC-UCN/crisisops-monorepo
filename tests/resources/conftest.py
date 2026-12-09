@@ -9,7 +9,15 @@ from crisisops.main import app
 from crisisops.modules.personnel.models import Certification, Responder, ResponderSkill, Skill
 from crisisops.modules.resources.models import Resource, Vehiculo, implementos
 
-TABLAS_RECURSOS = Resource.__table__,implementos.__table__,Vehiculo.__table__,Responder.__table__,Skill.__table__,ResponderSkill.__table__,Certification.__table__
+TABLAS_RECURSOS = [
+    Resource.__table__,
+    implementos.__table__,
+    Vehiculo.__table__,
+    Responder.__table__,
+    Skill.__table__,
+    ResponderSkill.__table__,
+    Certification.__table__,
+]
 
 
 @pytest.fixture()
@@ -24,6 +32,7 @@ def db_session():
     yield session
     session.close()
     Base.metadata.drop_all(bind=engine, tables=TABLAS_RECURSOS)
+
 
 @pytest.fixture()
 def client(db_session):

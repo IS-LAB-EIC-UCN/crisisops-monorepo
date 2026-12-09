@@ -1,28 +1,65 @@
-from datetime import date, datetime, timezone
-from typing import Any
+from collections.abc import Callable
+from datetime import date
+from functools import partial
 
 from fastapi import HTTPException, status
 
-from crisisops.modules.resources.models import Resource, implementos
+from crisisops.modules.resources.integrations import validar_certificacion_en_grupo_c
+from crisisops.modules.resources.models import Resource, Vehiculo, implementos
 from crisisops.modules.resources.repository import ResourcesRepository
-from crisisops.modules.resources.schemas import ImplementoIn, ImplementoOut, ValidacionCertificacionIn, ValidacionCertificacionOut, ReservaRecursoOut, ResourceStatus
-from crisisops.core.exceptions import DomainError
+from crisisops.modules.resources.schemas import (
+    ImplementoIn,
+    ImplementoOut,
+    ResourceBaseOut,
+    ResourceDetailOut,
+    ResourceType,
+    ValidacionCertificacionIn,
+    ValidacionCertificacionOut,
+    VehiculoOut,
+    ReservaRecursoOut,
+    ResourceStatus
+)
+
 
 class ResourcesService:
 
-    def __init__(self, repository: ResourcesRepository) -> None:
+    def __init__(
+        self,
+        repository: ResourcesRepository,
+        validador_personal: Callable[[int, str], None] | None = None,
+    ) -> None:
         self.repository = repository
+        self._validador_personal = validador_personal
 
     def listar_recursos_disponibles(
         self,
-        tipo: str | None = None,
+        tipo: ResourceType | str | None = None,
         capacidad_min: int | None = None,
-    ) -> list[dict[str, Any]]:
-        return self.repository.obtener_disponibles(
-            tipo=tipo, capacidad_minima=capacidad_min
-        )
+    ) -> list[ResourceDetailOut]:
+        tipo_normalizado: str | None = None
+        if tipo is not None:
+            try:
+                tipo_normalizado = ResourceType(tipo.upper()).value
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Tipo de recurso inválido: '{tipo}'.",
+                ) from error
 
-    def obtener_recurso_por_id(self, id_recurso: int) -> ImplementoOut | Resource:
+        filas = self.repository.obtener_disponibles(
+            tipo=tipo_normalizado, capacidad_minima=capacidad_min
+        )
+        resultado: list[ResourceDetailOut] = []
+        for recurso, vehiculo, implemento in filas:
+            if vehiculo is not None:
+                resultado.append(self._a_vehiculo_out(recurso, vehiculo))
+            elif implemento is not None:
+                resultado.append(self._a_implemento_out(recurso, implemento))
+            else:
+                resultado.append(ResourceBaseOut.model_validate(recurso))
+        return resultado
+
+    def obtener_recurso_por_id(self, id_recurso: int) -> ResourceDetailOut:
         recurso = self.repository.obtener_por_id(id_recurso)
         if not recurso:
             raise HTTPException(
@@ -30,10 +67,12 @@ class ResourcesService:
                 detail=f"Recurso con id {id_recurso} no encontrado.",
             )
         implemento = self.repository.obtener_implemento(id_recurso)
-
         if implemento is not None:
             return self._a_implemento_out(recurso, implemento)
-        return recurso
+        vehiculo = self.repository.obtener_vehiculo(id_recurso)
+        if vehiculo is not None:
+            return self._a_vehiculo_out(recurso, vehiculo)
+        return ResourceBaseOut.model_validate(recurso)
 
     def registrar_implemento(self, datos: ImplementoIn) -> ImplementoOut:
         fecha_ingreso = date.today()
@@ -55,6 +94,21 @@ class ResourcesService:
 
         return self._a_implemento_out(recurso, implemento)
 
+    def validar_certificacion_operador(
+        self, datos: ValidacionCertificacionIn
+    ) -> ValidacionCertificacionOut:
+        validador = self._validador_personal or partial(
+            validar_certificacion_en_grupo_c, self.repository.db
+        )
+        validador(datos.responder_id, datos.skill_code)
+
+        return ValidacionCertificacionOut(
+            valido=True,
+            responder_id=datos.responder_id,
+            skill_code=datos.skill_code,
+            mensaje="Certificación válida.",
+        )
+
     @staticmethod
     def _a_implemento_out(recurso: Resource, implemento: implementos) -> ImplementoOut:
         return ImplementoOut(
@@ -69,52 +123,25 @@ class ResourcesService:
             estadoFisico=implemento.estado_fisico,
         )
 
-    def validar_certificacion_operador(
-        self, datos: ValidacionCertificacionIn
-    ) -> ValidacionCertificacionOut:
-        operador = self.repository.obtener_operador_por_id(datos.responder_id)
-        if not operador:
-            raise DomainError(f"El operador con ID {datos.responder_id} no existe.")
-
-        if not operador.is_active:
-            raise DomainError(f"El operador con ID {datos.responder_id} se encuentra inactivo.")
-
-        habilidad = self.repository.obtener_habilidad_por_codigo(datos.skill_code)
-        if not habilidad:
-            raise DomainError(f"La habilidad '{datos.skill_code}' no existe.")
-
-        if not self.repository.operador_tiene_habilidad(datos.responder_id, datos.skill_code):
-            raise DomainError(
-                f"El operador {datos.responder_id} no posee la habilidad requerida '{datos.skill_code}'."
-            )
-
-        certificaciones = self.repository.obtener_certificaciones_operador(
-            datos.responder_id, datos.skill_code
+    @staticmethod
+    def _a_vehiculo_out(recurso: Resource, vehiculo: Vehiculo) -> VehiculoOut:
+        return VehiculoOut(
+            idRecurso=recurso.id,
+            nombreRecurso=recurso.name,
+            fechaIngreso=recurso.fecha_ingreso,
+            estadoRecurso=recurso.estado_recurso,
+            peso=recurso.peso,
+            patente=vehiculo.patente,
+            capacidad=vehiculo.capacidad,
+            modelo=vehiculo.modelo,
+            tipoVehiculo=vehiculo.tipo_vehiculo,
+            anio=vehiculo.año,
+            ubicacion=vehiculo.ubicacion,
+            ultimaMantencion=vehiculo.ultima_mantencion,
+            ancho=vehiculo.ancho,
+            largo=vehiculo.largo,
+            altura=vehiculo.altura,
         )
-        if not certificaciones:
-            raise DomainError(
-                f"El operador {datos.responder_id} no cuenta con certificación para '{datos.skill_code}'."
-            )
-
-        ahora = datetime.now(timezone.utc)
-        vigente = any(
-            (c.issued_at.replace(tzinfo=timezone.utc) if c.issued_at.tzinfo is None else c.issued_at)
-            <= ahora
-            < (c.expires_at.replace(tzinfo=timezone.utc) if c.expires_at.tzinfo is None else c.expires_at)
-            for c in certificaciones
-        )
-        if not vigente:
-            raise DomainError(
-                f"La certificación del operador {datos.responder_id} para '{datos.skill_code}' está vencida o no vigente."
-            )
-
-        return ValidacionCertificacionOut(
-            valido=True,
-            responder_id=datos.responder_id,
-            skill_code=datos.skill_code,
-            mensaje="Certificación válida.",
-        )
-
 
     def reservar_recurso(self, id_recurso: int) -> ReservaRecursoOut:
             recurso = self.repository.obtener_por_id_con_bloqueo(id_recurso)
