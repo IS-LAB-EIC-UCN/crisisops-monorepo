@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
-from crisisops.modules.audit.router import AuditServiceDEP
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     EmergenciaNoCompatible,
@@ -28,6 +27,7 @@ from crisisops.modules.evacuation.models import EvacuationStatus
 from crisisops.modules.evacuation.notifications import BandejaInterna, CanalNotificacion
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
+    AuditRepository,
     EstadoRefugioRepository,
     InstruccionesRepository,
     OrdenEvacuacionRepository,
@@ -38,6 +38,7 @@ from crisisops.modules.evacuation.repository import (
 from crisisops.modules.evacuation.schemas import (
     AdmisionIn,
     AdmisionOut,
+    AuditLogRead,
     EstadoRefugioIn,
     EstadoRefugioOut,
     EvacuationIn,
@@ -53,6 +54,7 @@ from crisisops.modules.evacuation.schemas import (
 )
 from crisisops.modules.evacuation.service import (
     AdmisionService,
+    AuditService,
     EstadoRefugioService,
     InstruccionesService,
     OrdenEvacuacionService,
@@ -104,6 +106,13 @@ def obtener_situacion_refugio(
 @router.get("/health", tags=["Health"])
 def health_check() -> dict:
     return {"status": "ok"}
+
+
+def get_audit_service(db: Annotated[Session, Depends(get_db)]) -> AuditService:
+    return AuditService(AuditRepository(db))
+
+
+AuditServiceDEP = Annotated[AuditService, Depends(get_audit_service)]
 
 
 def get_salida_service(
@@ -409,3 +418,18 @@ def cancelar_orden(
     orden_id: OrdenIdPath, service: OrdenServiceDEP, actor: ActorDEP
 ) -> EvacuationOut:
     return _cambiar_estado_orden(service, orden_id, EvacuationStatus.CANCELLED, actor)
+
+
+@router.get(
+    "/audit/{entity_type}/{entity_id}",
+    response_model=list[AuditLogRead],
+    summary="Consultar el historial de auditoría de una entidad",
+)
+def consultar_historial_auditoria(
+    entity_type: Annotated[str, Path(min_length=1, max_length=50, pattern=r"^[a-z][a-z0-9_]*$")],
+    entity_id: Annotated[str, Path(min_length=1, max_length=100)],
+    service: AuditServiceDEP,
+) -> list[AuditLogRead]:
+    return [
+        AuditLogRead.model_validate(entry) for entry in service.get_history(entity_type, entity_id)
+    ]

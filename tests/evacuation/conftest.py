@@ -6,8 +6,8 @@ from sqlalchemy.pool import StaticPool
 
 from crisisops.core.database import Base, get_db
 from crisisops.main import app
-from crisisops.modules.audit.models import AuditLog
 from crisisops.modules.evacuation.models import (
+    AuditLog,
     EvacuationOrder,
     NotificationAttempt,
     PeopleMovement,

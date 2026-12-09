@@ -1,7 +1,6 @@
 from fastapi import FastAPI
 
 from crisisops.core.config import get_settings
-from crisisops.modules.audit.router import router as audit_router
 from crisisops.modules.emergencies.router import router as emergencies_router
 from crisisops.modules.evacuation.router import router as evacuation_router
 from crisisops.modules.operations.router import router as operations_router
@@ -23,7 +22,6 @@ def health() -> dict[str, str]:
 
 
 for module_router in (
-    audit_router,
     emergencies_router,
     resources_router,
     personnel_router,

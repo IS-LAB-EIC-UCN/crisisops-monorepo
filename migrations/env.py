@@ -5,7 +5,6 @@ from sqlalchemy import engine_from_config, pool
 
 from crisisops.core.config import get_settings
 from crisisops.core.database import Base
-from crisisops.modules.audit import models as audit_models  # noqa: F401
 
 # Registrar metadatos de todos los módulos. Estas importaciones son intencionales.
 from crisisops.modules.emergencies import models as emergencies_models  # noqa: F401

@@ -1,10 +1,9 @@
 import pytest
 
-from crisisops.modules.audit.models import AuditLog
-from crisisops.modules.evacuation.models import EvacuationOrder, Shelter
+from crisisops.modules.evacuation.models import AuditLog, EvacuationOrder, Shelter
 from crisisops.modules.evacuation.repository import AdmisionRepository
 
-URL_AUDITORIA = "/api/v1/audit"
+URL_AUDITORIA = "/api/v1/evacuation/audit"
 
 
 def test_audita_cambios_de_estado_de_refugio_y_consulta_mas_reciente_primero(client, crear_refugio):
