@@ -6,7 +6,12 @@ from sqlalchemy.orm import Session
 from crisisops.core.database import get_db
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.resources.repository import ResourcesRepository
-from crisisops.modules.resources.schemas import ImplementoIn, ImplementoOut, ResourceDetailOut
+from crisisops.modules.resources.schemas import (
+    ImplementoIn,
+    ImplementoOut,
+    ResourceDetailOut,
+    ResourceType,
+)
 from crisisops.modules.resources.service import ResourcesService
 
 router = APIRouter(prefix="/resources", tags=["Grupo B - Recursos y equipamiento"])
@@ -33,11 +38,15 @@ def module_health() -> dict[str, str]:
 )
 def get_recursos_disponibles(
     service: ServiceDEP,
-    tipo: str | None = Query(default=None, 
-                             description="Filtrar por tipo (ej: VEHICULO, IMPLEMENTO)"),
-    capacidad: int | None = Query(default=None, ge=1, 
-                                  description="Capacidad humana mínima")
-    ) -> list:
+    tipo: Annotated[
+        ResourceType | None,
+        Query(description="Filtrar por tipo (VEHICULO, IMPLEMENTO)"),
+    ] = None,
+    capacidad: Annotated[
+        int | None,
+        Query(ge=1, description="Capacidad humana mínima"),
+    ] = None,
+) -> list[ResourceDetailOut]:
     return service.listar_recursos_disponibles(tipo=tipo, capacidad_min=capacidad)
 
 
@@ -51,8 +60,8 @@ def get_recursos_disponibles(
 )
 def get_recurso_por_id(
     service: ServiceDEP,
-    id: int
-) -> dict:
+    id: int,
+) -> ResourceDetailOut:
     return service.obtener_recurso_por_id(id_recurso=id)
 
 # POST /resources

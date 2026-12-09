@@ -6,7 +6,7 @@ explícitos y versionables.
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from crisisops.modules.emergencies.enums import AuditAction, EmergencyStatus, EmergencyType, Role
 from crisisops.shared.enums import Severity
@@ -114,6 +114,15 @@ class EmergencyValidate(BaseModel):
     reported_by: str
     created_at: datetime
 
+    @field_validator("type_detail")
+    @classmethod
+    def detail_required_for_other(cls, value, info):
+        if info.data.get("type") == EmergencyType.OTHER and not (value or 
+        "").strip():
+            raise ValueError("type_detail es obligatorio para OTHER")
+        return value
+
+    
 class AuditLogRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
