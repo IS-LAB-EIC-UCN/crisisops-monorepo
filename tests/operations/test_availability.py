@@ -6,12 +6,14 @@ from unittest.mock import Mock
 
 import pytest
 
+from crisisops.modules.operations.dependencies import get_availability_service
 from crisisops.modules.operations.exceptions import (
     AvailabilityUnavailable,
     MissingMissionWindow,
     MissionNotFound,
 )
 from crisisops.modules.operations.models import MissionStatus
+from crisisops.modules.operations.schemas.availability import MissionAvailabilityResponse
 from crisisops.modules.operations.service.availability import (
     AvailabilityService,
     motivo_no_reservable,
@@ -231,3 +233,40 @@ def test_mision_fuera_de_planned_no_puede_reservarse(status) -> None:
 
     assert result.ready_to_reserve is False
     assert result.reason == f"La misión está {status.value}; solo se reserva en PLANNED."
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [(MissionNotFound, 404), (MissingMissionWindow, 409), (AvailabilityUnavailable, 503)],
+)
+def test_disponibilidad_por_api_responde_el_codigo_de_cada_error(
+    api_con_servicio, error, status_code
+) -> None:
+    client, service = api_con_servicio(get_availability_service)
+    service.check.side_effect = error("No se pudo.")
+
+    response = client.get("/api/v1/operations/missions/7/availability")
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": "No se pudo."}
+
+
+def test_disponibilidad_por_api_devuelve_lo_que_responde_el_service(api_con_servicio) -> None:
+    client, service = api_con_servicio(get_availability_service)
+    service.check.return_value = MissionAvailabilityResponse(
+        mission_id=7,
+        ready_to_reserve=False,
+        requirements=[],
+        reason="La misión no tiene requisitos.",
+    )
+
+    response = client.get("/api/v1/operations/missions/7/availability")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "mission_id": 7,
+        "ready_to_reserve": False,
+        "requirements": [],
+        "reason": "La misión no tiene requisitos.",
+    }
+    service.check.assert_called_once_with(7)

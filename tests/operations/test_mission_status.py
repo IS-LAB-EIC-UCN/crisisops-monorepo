@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from crisisops.modules.operations.dependencies import get_missions_service
 from crisisops.modules.operations.exceptions import OperationNotFound
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
 from crisisops.modules.operations.schemas.requirement import (
@@ -119,3 +120,35 @@ def test_listar_misiones_de_operacion_inexistente_es_rechazado() -> None:
         service.list_missions(99999, MissionStatus.READY)
 
     repository.list_missions_for_operation.assert_not_called()
+
+
+def test_listar_por_api_filtra_por_estado(api_con_servicio, mision) -> None:
+    client, service = api_con_servicio(get_missions_service)
+    mision.status = MissionStatus.READY
+    service.list_missions.return_value = [mision]
+
+    response = client.get("/api/v1/operations/3/missions", params={"status": "READY"})
+
+    assert response.status_code == 200
+    assert [(m["id"], m["status"], m["priority"]) for m in response.json()] == [
+        (7, "READY", "HIGH")
+    ]
+    service.list_missions.assert_called_once_with(3, MissionStatus.READY)
+
+
+@pytest.mark.parametrize(
+    ("params", "error", "status_code"),
+    [
+        ({}, OperationNotFound("La operación 3 no existe."), 404),
+        ({"status": "LISTA"}, None, 422),
+    ],
+)
+def test_listar_por_api_rechaza_operacion_inexistente_y_estado_invalido(
+    api_con_servicio, params, error, status_code
+) -> None:
+    client, service = api_con_servicio(get_missions_service)
+    service.list_missions.side_effect = error
+
+    response = client.get("/api/v1/operations/3/missions", params=params)
+
+    assert response.status_code == status_code

@@ -64,6 +64,8 @@ def test_elegir_candidatos_omite_lo_que_d_ya_usa(available, in_use, missing, exp
     [
         (None, True, [1], MissionNotFound),
         (MissionStatus.READY, True, [1], InvalidMissionState),
+        (MissionStatus.COMPLETED, True, [1], InvalidMissionState),
+        (MissionStatus.CANCELLED, True, [1], InvalidMissionState),
         (MissionStatus.PLANNED, False, [1], MissingMissionWindow),
         (MissionStatus.PLANNED, True, [], NothingToReserve),
         (MissionStatus.PLANNED, True, [0, 0], NothingToReserve),

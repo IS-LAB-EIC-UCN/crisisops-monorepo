@@ -211,10 +211,18 @@ def prepare_mission(
 @router.post(
     "/missions/{mission_id}/dispatch",
     response_model=MissionResponse,
-    responses={409: {"description": "Estado inválido o confirmación rechazada."},
-               503: {"description": "Grupo B o C no responde."}},
+    responses={
+        404: {"description": "Misión no encontrada."},
+        409: {
+            "description": "La misión no está READY, la emergencia ya no está ACTIVE o Grupo B "
+            "o C rechazó una confirmación; no queda nada confirmado."
+        },
+        503: {"description": "Grupo A, B o C no responde; la misión sigue READY."},
+    },
+    summary="Despachar una misión READY confirmando sus reservas en Grupo B y C",
 )
 def dispatch_mission(mission_id: int, service: DispatchServiceDEP) -> MissionResponse:
+    """Confirma en Grupo B y C lo reservado y deja la misión DISPATCHED; si algo falla, deshace."""
     try:
         mission = service.dispatch(mission_id)
     except DomainError as error:
@@ -222,10 +230,21 @@ def dispatch_mission(mission_id: int, service: DispatchServiceDEP) -> MissionRes
     return MissionResponse.model_validate(mission)
 
 
-@router.post("/missions/{mission_id}/cancel", response_model=MissionResponse)
+@router.post(
+    "/missions/{mission_id}/cancel",
+    response_model=MissionResponse,
+    responses={
+        404: {"description": "Misión no encontrada."},
+        409: {"description": "La misión ya está terminada."},
+        422: {"description": "Falta el motivo para cancelar una misión DISPATCHED o IN_PROGRESS."},
+        503: {"description": "Grupo B o C no responde al liberar; la misión queda como estaba."},
+    },
+    summary="Cancelar una misión y liberar sus asignaciones en Grupo B y C",
+)
 def cancel_mission(
     mission_id: int, service: ClosureServiceDEP, payload: MissionCancel | None = None
 ) -> MissionResponse:
+    """Libera lo asignado y deja la misión CANCELLED; si ya salió a terreno, exige motivo."""
     try:
         mission = service.cancel(mission_id, payload.reason if payload else None)
     except DomainError as error:
@@ -233,8 +252,17 @@ def cancel_mission(
     return MissionResponse.model_validate(mission)
 
 
-@router.post("/missions/{mission_id}/start", response_model=MissionResponse)
+@router.post(
+    "/missions/{mission_id}/start",
+    response_model=MissionResponse,
+    responses={
+        404: {"description": "Misión no encontrada."},
+        409: {"description": "La misión no está DISPATCHED."},
+    },
+    summary="Iniciar una misión DISPATCHED",
+)
 def start_mission(mission_id: int, service: ClosureServiceDEP) -> MissionResponse:
+    """Pasa la misión de DISPATCHED a IN_PROGRESS."""
     try:
         mission = service.start(mission_id)
     except DomainError as error:
@@ -242,8 +270,18 @@ def start_mission(mission_id: int, service: ClosureServiceDEP) -> MissionRespons
     return MissionResponse.model_validate(mission)
 
 
-@router.post("/missions/{mission_id}/complete", response_model=MissionResponse)
+@router.post(
+    "/missions/{mission_id}/complete",
+    response_model=MissionResponse,
+    responses={
+        404: {"description": "Misión no encontrada."},
+        409: {"description": "La misión no está IN_PROGRESS."},
+        503: {"description": "Grupo B o C no responde al liberar; la misión sigue IN_PROGRESS."},
+    },
+    summary="Completar una misión IN_PROGRESS y liberar sus asignaciones",
+)
 def complete_mission(mission_id: int, service: ClosureServiceDEP) -> MissionResponse:
+    """Libera lo asignado en Grupo B y C y deja la misión COMPLETED."""
     try:
         mission = service.complete(mission_id)
     except DomainError as error:

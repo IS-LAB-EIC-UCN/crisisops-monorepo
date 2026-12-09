@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from crisisops.modules.operations.dependencies import get_dispatch_service
 from crisisops.modules.operations.exceptions import (
     ConfirmationRejected,
     ConfirmationUnavailable,
@@ -157,3 +158,38 @@ def test_grupo_a_sin_respuesta_no_confirma_nada(group_a_error) -> None:
 
     confirm_resource.assert_not_called()
     confirm_personnel.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [
+        (MissionNotFound, 404),
+        (InvalidMissionState, 409),
+        (EmergencyNotActive, 409),
+        (ConfirmationRejected, 409),
+        (EmergencyUnavailable, 503),
+        (ConfirmationUnavailable, 503),
+    ],
+)
+def test_despachar_por_api_responde_el_codigo_de_cada_error(
+    api_con_servicio, error, status_code
+) -> None:
+    client, service = api_con_servicio(get_dispatch_service)
+    service.dispatch.side_effect = error("No se pudo despachar.")
+
+    response = client.post("/api/v1/operations/missions/7/dispatch")
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": "No se pudo despachar."}
+
+
+def test_despachar_por_api_devuelve_la_mision_dispatched(api_con_servicio, mision) -> None:
+    client, service = api_con_servicio(get_dispatch_service)
+    mision.status = MissionStatus.DISPATCHED
+    service.dispatch.return_value = mision
+
+    response = client.post("/api/v1/operations/missions/7/dispatch")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "DISPATCHED"
+    service.dispatch.assert_called_once_with(7)

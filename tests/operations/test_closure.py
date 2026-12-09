@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 from pydantic import ValidationError
 
+from crisisops.modules.operations.dependencies import get_closure_service
 from crisisops.modules.operations.exceptions import (
     CancellationReasonRequired,
     InvalidMissionState,
@@ -202,3 +203,51 @@ def test_motivo_de_cancelacion_tiene_un_largo_maximo(reason, es_valido) -> None:
     else:
         with pytest.raises(ValidationError):
             MissionCancel(reason=reason)
+
+
+@pytest.mark.parametrize(
+    ("accion", "error", "status_code"),
+    [
+        ("cancel", MissionNotFound, 404),
+        ("cancel", InvalidMissionState, 409),
+        ("cancel", CancellationReasonRequired, 422),
+        ("cancel", ReleaseUnavailable, 503),
+        ("start", MissionNotFound, 404),
+        ("start", InvalidMissionState, 409),
+        ("complete", InvalidMissionState, 409),
+        ("complete", ReleaseUnavailable, 503),
+    ],
+)
+def test_cerrar_por_api_responde_el_codigo_de_cada_error(
+    api_con_servicio, accion, error, status_code
+) -> None:
+    client, service = api_con_servicio(get_closure_service)
+    getattr(service, accion).side_effect = error("No se pudo.")
+
+    response = client.post(f"/api/v1/operations/missions/7/{accion}")
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": "No se pudo."}
+
+
+def test_cancelar_por_api_envia_el_motivo_sin_espacios(api_con_servicio, mision) -> None:
+    client, service = api_con_servicio(get_closure_service)
+    mision.status = MissionStatus.CANCELLED
+    service.cancel.return_value = mision
+
+    response = client.post(
+        "/api/v1/operations/missions/7/cancel", json={"reason": "  Humo denso  "}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "CANCELLED"
+    service.cancel.assert_called_once_with(7, "Humo denso")
+
+
+def test_cancelar_por_api_con_motivo_muy_largo_no_llega_al_service(api_con_servicio) -> None:
+    client, service = api_con_servicio(get_closure_service)
+
+    response = client.post("/api/v1/operations/missions/7/cancel", json={"reason": "x" * 501})
+
+    assert response.status_code == 422
+    service.cancel.assert_not_called()

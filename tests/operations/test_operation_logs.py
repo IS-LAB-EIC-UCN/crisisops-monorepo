@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from crisisops.modules.operations.dependencies import ActorDEP
+from crisisops.modules.operations.dependencies import ActorDEP, get_operations_service
 from crisisops.modules.operations.exceptions import (
     EmergencyNotActive,
     EmergencyNotFound,
@@ -179,3 +179,37 @@ def test_actor_sale_de_la_cabecera_x_actor(cabeceras, status_code, actor) -> Non
     assert response.status_code == status_code
     if actor:
         assert response.json() == actor
+
+
+def test_bitacora_por_api_de_operacion_inexistente_responde_404(api_con_servicio) -> None:
+    client, service = api_con_servicio(get_operations_service)
+    service.get_operation_log.side_effect = OperationNotFound("La operación 3 no existe.")
+
+    response = client.get("/api/v1/operations/3/log")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "La operación 3 no existe."}
+
+
+def test_bitacora_por_api_devuelve_los_eventos_en_orden(api_con_servicio) -> None:
+    client, service = api_con_servicio(get_operations_service)
+    service.get_operation_log.return_value = [
+        SimpleNamespace(
+            id=i,
+            operation_id=3,
+            mission_id=7,
+            event_type=evento,
+            actor="ana.coord",
+            previous_status=None,
+            new_status=None,
+            reason=None,
+            created_at=datetime(2026, 12, 10, 8, i, tzinfo=UTC),
+        )
+        for i, evento in enumerate(["MISSION_CREATED", "MISSION_RESERVED"], start=1)
+    ]
+
+    response = client.get("/api/v1/operations/3/log")
+
+    assert response.status_code == 200
+    assert [e["event_type"] for e in response.json()] == ["MISSION_CREATED", "MISSION_RESERVED"]
+    service.get_operation_log.assert_called_once_with(3)

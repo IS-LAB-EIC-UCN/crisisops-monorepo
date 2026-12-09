@@ -15,7 +15,7 @@ from crisisops.modules.operations.models import AssignmentStatus, Mission, Missi
 from crisisops.modules.operations.repository.assignment import AssignmentsRepository
 from crisisops.shared.enums import Priority
 
-AssignmentKind = Literal["resource", "personnel"]
+AssignmentKind = Literal["RESOURCE", "PERSONNEL"]
 
 
 def validar_cambio_prioridad(mission_id: int, status: MissionStatus | None) -> None:
@@ -86,7 +86,7 @@ class MissionReadjustmentService:
         mission = self.repository.get_mission(mission_id)
         validar_liberacion(mission_id, mission.status if mission else None)
 
-        if kind == "resource":
+        if kind == "RESOURCE":
             assignment = self.repository.get_resource_assignment(assignment_id)
         else:
             assignment = self.repository.get_personnel_assignment(assignment_id)
@@ -104,7 +104,7 @@ class MissionReadjustmentService:
             assignment.released_at = datetime.now(UTC)
             self._log(
                 mission,
-                f"MISSION_{kind.upper()}_RELEASED",
+                f"MISSION_{kind}_RELEASED",
                 previous.value,
                 AssignmentStatus.RELEASED.value,
             )
@@ -125,7 +125,7 @@ class MissionReadjustmentService:
 
     def _release_in_group(self, kind: AssignmentKind, assignment) -> None:
         # B identifica por recurso; C, por el id de su asignación (igual que en HU-07).
-        if kind == "resource":
+        if kind == "RESOURCE":
             group, item_id, release = "B", assignment.resource_id, self.release_resource
         else:
             group, release = "C", self.release_personnel
