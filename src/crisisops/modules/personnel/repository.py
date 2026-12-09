@@ -46,6 +46,19 @@ class PersonnelRepository:
     # ---------- H02 (T2.3) ----------
     def get_active_responders(self):
         return list(self.db.scalars(select(Responder).where(Responder.is_active.is_(True))))
+    
+    # ------H06(T6.2)  -----------
+    def find_active_responders_by_skills(
+        self, skill_codes: list[str]
+    ) -> list[Responder]:
+        stmt = select(Responder).where(Responder.is_active.is_(True))
+
+        for skill_code in dict.fromkeys(skill_codes):
+            stmt = stmt.where(
+                Responder.skills.any(ResponderSkill.skill_code == skill_code)
+            )
+
+        return list(self.db.scalars(stmt))
 
     def get_responder(self, responder_id: int) -> Responder | None:
         return self.db.scalars(select(Responder).where(Responder.id == responder_id)).first()

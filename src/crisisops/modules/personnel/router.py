@@ -118,6 +118,34 @@ def get_available_responders(
     )
 
 
+@router.get(
+    "/responders/specialists",
+    response_model=list[ResponderOut],
+    status_code=status.HTTP_200_OK,
+    summary="Buscar personal con roles o competencias especializadas",
+    description=(
+        "Retorna exclusivamente a los brigadistas activos que poseen todas las competencias "
+        "indicadas y, si se especifica, el rol solicitado."
+    ),
+)
+def find_specialists(
+    skills: Annotated[
+        list[str] | None,
+        Query(description="Códigos de competencia requeridos; se puede repetir el parámetro"),
+    ] = None,
+    role: Annotated[
+        str | None,
+        Query(max_length=50, description="Rol del brigadista, por ejemplo PARAMEDIC"),
+    ] = None,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> list[ResponderOut]:
+    try:
+        responders = service.find_specialists(skill_codes=skills, role=role)
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+    return [ResponderOut.model_validate(r) for r in responders]
+
+
 @router.post(
     "/brigades/validate",
     response_model=BrigadeValidationResponse,
