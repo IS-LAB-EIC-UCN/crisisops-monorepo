@@ -1,8 +1,14 @@
 from datetime import datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from crisisops.modules.evacuation.models import EvacuationStatus, ShelterStatus
+from crisisops.modules.evacuation.models import (
+    EvacuationStatus,
+    NotificationChannel,
+    NotificationStatus,
+    ShelterStatus,
+)
 
 
 class EvacuationOut(BaseModel):
@@ -70,3 +76,37 @@ class AdmisionOut(BaseModel):
     people_count: int
     status: str
     admitted_at: datetime
+
+
+class EstadoRefugioIn(BaseModel):
+    status: Literal[ShelterStatus.OPEN, ShelterStatus.CLOSED] = Field(
+        description="OPEN habilita las admisiones; CLOSED las deshabilita."
+    )
+
+
+class EstadoRefugioOut(BaseModel):
+    refugio_id: int
+    nombre: str
+    estado_anterior: ShelterStatus
+    estado_actual: ShelterStatus
+    admite_ingresos: bool
+    ocupacion_actual: int
+    capacidad: int
+    cupos_disponibles: int
+
+
+class InstruccionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mensaje: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="Instrucciones de evacuación para los civiles.")
+
+
+class InstruccionOut(BaseModel):
+    id: int
+    orden_id: int
+    mensaje: str
+    canal: NotificationChannel
+    estado: NotificationStatus
+    fecha: datetime
