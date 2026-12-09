@@ -81,3 +81,11 @@ class AssignmentsRepository(MissionsRepository):
         self.db.flush()
         self.db.refresh(assignment)
         return assignment
+
+    # HU-10: liberación suelta
+
+    def get_resource_assignment(self, assignment_id: int) -> MissionResourceAssignment | None:
+        return self.db.get(MissionResourceAssignment, assignment_id)
+
+    def get_personnel_assignment(self, assignment_id: int) -> MissionPersonnelAssignment | None:
+        return self.db.get(MissionPersonnelAssignment, assignment_id)
