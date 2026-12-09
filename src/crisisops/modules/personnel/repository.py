@@ -1,7 +1,6 @@
 from datetime import datetime
 
 from sqlalchemy import and_, exists, select
-from sqlalchemy.exc import IntegrityError
 
 from crisisops.modules.personnel.models import (
     AssignmentStatus,
@@ -46,7 +45,6 @@ class PersonnelRepository:
 
     # ---------- H02 (T2.3) ----------
     def get_active_responders(self):
-        """Brigadistas activos."""
         return list(self.db.scalars(select(Responder).where(Responder.is_active.is_(True))))
     
     # ------H06(T6.2)  -----------
@@ -61,7 +59,38 @@ class PersonnelRepository:
             )
 
         return list(self.db.scalars(stmt))
-    
+
+    def get_responder(self, responder_id: int) -> Responder | None:
+        return self.db.scalars(select(Responder).where(Responder.id == responder_id)).first()
+
+    def add_responder_skill(self, responder_skill: ResponderSkill) -> ResponderSkill:
+        self.db.add(responder_skill)
+        self.db.commit()
+        self.db.refresh(responder_skill)
+        return responder_skill
+
+    def add_certification(self, certification: Certification) -> Certification:
+        self.db.add(certification)
+        self.db.commit()
+        self.db.refresh(certification)
+        return certification
+
+    def get_active_responders_certifications(self) -> list[Certification]:
+        stmt = (
+            select(Certification)
+            .join(Responder, Certification.responder_id == Responder.id)
+            .where(Responder.is_active.is_(True))
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_responder_certifications(self, responder_id: int) -> list[Certification]:
+        stmt = (
+            select(Certification)
+            .where(Certification.responder_id == responder_id)
+            .order_by(Certification.expires_at)
+        )
+        return list(self.db.scalars(stmt).all())
+
     def get_skill(self, skill_code):
         """Competencia por código, o None."""
         return self.db.scalars(select(Skill).where(Skill.code == skill_code)).first()
@@ -73,31 +102,6 @@ class PersonnelRepository:
             ResponderSkill.skill_code == skill_code,
         )
         return self.db.scalars(stmt).first()
-    # ------- H06 (T6.1)-----------------
-    def get_responder(self, responder_id: int) -> Responder | None:
-        return self.db.get(Responder, responder_id)
-
-    def add_responder_skill(
-        self, responder_id: int, skill_code: str
-    ) -> ResponderSkill:
-        existing = self.responder_has_skill(responder_id, skill_code)
-        if existing is not None:
-            return existing
-
-        link = ResponderSkill(responder_id=responder_id, skill_code=skill_code)
-        self.db.add(link)
-
-        try:
-            self.db.commit()
-        except IntegrityError:
-            self.db.rollback()
-            existing = self.responder_has_skill(responder_id, skill_code)
-            if existing is None:
-                raise
-            return existing
-
-        return link
-    # fin H06(T6.1) -----------------
 
     def get_valid_certification(self, responder_id, skill_code, start_time, end_time):
         """Certificación vigente durante todo [start_time, end_time), o None."""
