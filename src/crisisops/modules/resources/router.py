@@ -89,10 +89,6 @@ def get_recurso_por_id(
 # POST /resources
 @router.post(
     "",
-    response_model=ImplementoOut,
-    status_code=status.HTTP_201_CREATED,
-    responses={400: {"description": "Estado inicial inválido"}},
-    summary="Registrar un nuevo recurso con su ficha",
     response_model=ImplementoOut | VehiculoOut,
     status_code=status.HTTP_201_CREATED,
     responses={
@@ -125,11 +121,8 @@ def validar_certificacion(
     try:
         return service.validar_certificacion_operador(datos)
     except DomainError as error:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(error),
-        ) from error
         raise _error_http(error) from error
+
 
 # POST /resources/{id}/desplegar
 @router.post(
