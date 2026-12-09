@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from crisisops.core.database import get_db
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.resources.repository import ResourcesRepository
-from crisisops.modules.resources.schemas import ImplementoIn, ImplementoOut, ResourceDetailOut, ValidacionCertificacionIn, ValidacionCertificacionOut
+from crisisops.modules.resources.schemas import ImplementoIn, ImplementoOut, ResourceDetailOut, ValidacionCertificacionIn, ValidacionCertificacionOut, ReservaRecursoIn, ReservaRecursoOut
 from crisisops.modules.resources.service import ResourcesService
 
 router = APIRouter(prefix="/resources", tags=["Grupo B - Recursos y equipamiento"])
@@ -88,3 +88,21 @@ def validar_certificacion(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
         ) from error
+
+# POST /resources/{id}/reservar
+@router.post(
+    "/{id}/reservar",
+    response_model=ReservaRecursoOut,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está disponible o ya fue reservado"},
+    },
+    summary="Reservar un recurso disponible de forma exclusiva",
+)
+def reservar_recurso(
+    id: int,
+    service: ServiceDEP,
+    datos: ReservaRecursoIn | None = None,
+) -> ReservaRecursoOut:
+    return service.reservar_recurso(id_recurso=id)

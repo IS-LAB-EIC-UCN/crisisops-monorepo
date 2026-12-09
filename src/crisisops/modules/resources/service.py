@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 
 from crisisops.modules.resources.models import Resource, implementos
 from crisisops.modules.resources.repository import ResourcesRepository
-from crisisops.modules.resources.schemas import ImplementoIn, ImplementoOut, ValidacionCertificacionIn, ValidacionCertificacionOut
+from crisisops.modules.resources.schemas import ImplementoIn, ImplementoOut, ValidacionCertificacionIn, ValidacionCertificacionOut, ReservaRecursoOut, ResourceStatus
 from crisisops.core.exceptions import DomainError
 
 class ResourcesService:
@@ -114,3 +114,40 @@ class ResourcesService:
             skill_code=datos.skill_code,
             mensaje="Certificación válida.",
         )
+
+
+    def reservar_recurso(self, id_recurso: int) -> ReservaRecursoOut:
+            recurso = self.repository.obtener_por_id_con_bloqueo(id_recurso)
+            if not recurso:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Recurso con id {id_recurso} no encontrado.",
+                )
+
+            if recurso.estado_recurso != ResourceStatus.DISPONIBLE.value:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"El recurso {id_recurso} no está disponible para reservar "
+                        f"(estado actual: {recurso.estado_recurso})."
+                    ),
+                )
+
+            estado_anterior = recurso.estado_recurso
+            try:
+                recurso_actualizado = self.repository.actualizar_estado_recurso(
+                    recurso, ResourceStatus.RESERVED.value
+                )
+            except Exception as error:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Error interno al confirmar la reserva; operación revertida.",
+                ) from error
+
+            return ReservaRecursoOut(
+                idRecurso=recurso_actualizado.id,
+                nombreRecurso=recurso_actualizado.name,
+                estadoAnterior=estado_anterior,
+                estadoRecurso=recurso_actualizado.estado_recurso,
+                mensaje="Recurso reservado exitosamente.",
+            )

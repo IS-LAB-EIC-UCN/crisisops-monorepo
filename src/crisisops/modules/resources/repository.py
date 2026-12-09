@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from crisisops.modules.resources.models import Resource, Vehiculo, implementos
@@ -88,3 +89,23 @@ class ResourcesRepository:
             Certification.skill_code == skill_code,
         )
         return self.db.scalars(stmt).all()
+
+
+    def obtener_por_id_con_bloqueo(self, id_recurso: int) -> Resource | None:
+            stmt = (
+                select(Resource)
+                .where(Resource.id == id_recurso)
+                .with_for_update()
+            )
+            return self.db.scalar(stmt)
+
+    def actualizar_estado_recurso(self, recurso: Resource, nuevo_estado: str) -> Resource:
+        try:
+            recurso.estado_recurso = nuevo_estado
+            self.db.add(recurso)
+            self.db.commit()
+            self.db.refresh(recurso)
+            return recurso
+        except SQLAlchemyError:
+            self.db.rollback()
+            raise
