@@ -9,8 +9,8 @@ from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     AlertaAllClearOrdenActiva,
     AlertaNoEncontrada,
-    GrupoANoDisponible,
     EmergenciaNoCompatible,
+    GrupoANoDisponible,
     OcupacionInconsistente,
     OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEditable,
@@ -21,15 +21,15 @@ from crisisops.modules.evacuation.exceptions import (
     RefugioSinCupos,
     RolNoAutorizado,
     SalidaYaRegistrada,
-    ZonaNoAfectada,
     TransicionNoPermitida,
+    ZonaNoAfectada,
 )
 from crisisops.modules.evacuation.integrations import (
     CurrentUser,
+    get_affected_zones_from_group_a,
     get_current_user,
     obtener_estado_emergencia,
 )
-from crisisops.modules.evacuation.integrations import get_affected_zones_from_group_a
 from crisisops.modules.evacuation.models import EvacuationStatus
 from crisisops.modules.evacuation.notifications import BandejaInterna, CanalNotificacion
 from crisisops.modules.evacuation.repository import (
@@ -50,8 +50,8 @@ from crisisops.modules.evacuation.schemas import (
     AlertOut,
     EstadoRefugioIn,
     EstadoRefugioOut,
-    EvacuationOrderDetailOut,
     EvacuationIn,
+    EvacuationOrderDetailOut,
     EvacuationOut,
     EvacuationZonesIn,
     InstruccionIn,

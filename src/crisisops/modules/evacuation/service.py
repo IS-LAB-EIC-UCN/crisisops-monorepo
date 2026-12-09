@@ -7,8 +7,8 @@ from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     AlertaAllClearOrdenActiva,
     AlertaNoEncontrada,
-    GrupoANoDisponible,
     EmergenciaNoCompatible,
+    GrupoANoDisponible,
     OcupacionInconsistente,
     OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEditable,
@@ -19,8 +19,8 @@ from crisisops.modules.evacuation.exceptions import (
     RefugioSinCupos,
     RolNoAutorizado,
     SalidaYaRegistrada,
-    ZonaNoAfectada,
     TransicionNoPermitida,
+    ZonaNoAfectada,
 )
 from crisisops.modules.evacuation.integrations import (
     ESTADOS_EMERGENCIA_COMPATIBLES,
