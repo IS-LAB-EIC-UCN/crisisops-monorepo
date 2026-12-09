@@ -44,4 +44,5 @@ class MissionResponse(BaseModel):
 
 
 class MissionCancel(BaseModel):
-    reason: str | None = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+    reason: str | None = Field(default=None, max_length=500)

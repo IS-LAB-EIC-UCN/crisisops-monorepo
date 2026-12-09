@@ -5,7 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from crisisops.modules.operations.dependencies import ActorDEP
 from crisisops.modules.operations.exceptions import (
     EmergencyNotActive,
     EmergencyNotFound,
@@ -13,6 +16,7 @@ from crisisops.modules.operations.exceptions import (
     OperationNotFound,
 )
 from crisisops.modules.operations.models import MissionStatus
+from crisisops.modules.operations.repository.operation import OperationsRepository
 from crisisops.modules.operations.schemas.mission import MissionCreate
 from crisisops.modules.operations.schemas.operation import OperationCreate
 from crisisops.modules.operations.schemas.operation_log import OperationLogResponse
@@ -134,6 +138,7 @@ def test_evento_se_muestra_en_hora_utc(created_at, expected) -> None:
         actor="system",
         previous_status="PLANNED",
         new_status="READY",
+        reason=None,
         created_at=created_at,
     )
 
@@ -141,3 +146,36 @@ def test_evento_se_muestra_en_hora_utc(created_at, expected) -> None:
 
     assert response.created_at == expected
     assert response.created_at.utcoffset() == timedelta(0)
+
+
+@pytest.mark.parametrize(("argumentos", "actor"), [([], "system"), (["ana.perez"], "ana.perez")])
+def test_evento_guarda_el_actor_del_repositorio_y_el_motivo(argumentos, actor) -> None:
+    repository = OperationsRepository(Mock(), *argumentos)
+
+    evento = repository.add_log(3, "MISSION_CANCELLED", mission_id=7, reason="Clima adverso")
+
+    assert (evento.actor, evento.reason) == (actor, "Clima adverso")
+    repository.db.add.assert_called_once_with(evento)
+
+
+@pytest.mark.parametrize(
+    ("cabeceras", "status_code", "actor"),
+    [
+        ({}, 200, "system"),
+        ({"X-Actor": "ana.perez"}, 200, "ana.perez"),
+        ({"X-Actor": "ab"}, 422, None),
+        ({"X-Actor": "ana perez"}, 422, None),
+    ],
+)
+def test_actor_sale_de_la_cabecera_x_actor(cabeceras, status_code, actor) -> None:
+    app = FastAPI()
+
+    @app.get("/actor")
+    def leer_actor(actor: ActorDEP) -> str:
+        return actor
+
+    response = TestClient(app).get("/actor", headers=cabeceras)
+
+    assert response.status_code == status_code
+    if actor:
+        assert response.json() == actor
