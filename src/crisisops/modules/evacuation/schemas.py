@@ -11,6 +11,10 @@ from crisisops.modules.evacuation.models import (
 )
 
 
+class EvacuationIn(BaseModel):
+    emergency_id: int = Field(gt=0, description="ID de la emergencia (Grupo A)")
+
+
 class EvacuationOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
