@@ -15,13 +15,14 @@ from crisisops.modules.personnel.schemas import (
     BrigadeValidationResponse,
     CertificationCreate,
     CertificationResponse,
+    CertificationUpdate,
     CertificationValidityOut,
     EligibilityQuery,
     ResponderCertificationProfile,
     ResponderOut,
     SkillAssign,
 )
-from crisisops.modules.personnel.service import PersonnelService
+from crisisops.modules.personnel.service import PersonnelNotFoundError, PersonnelService
 
 router = APIRouter(prefix="/personnel", tags=["Grupo C - Personal y brigadas"])
 
@@ -178,6 +179,21 @@ def validate_brigade(
     return response_data
 
 
+@router.get(
+    "/responders/{responder_id}/certifications",
+    response_model=list[CertificationResponse],
+    summary="Listar certificaciones de un brigadista",
+)
+def list_responder_certifications(
+    responder_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+):
+    try:
+        return service.list_certifications(responder_id)
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
 @router.post(
     "/responders/{responder_id}/skills",
     status_code=status.HTTP_201_CREATED,
@@ -217,6 +233,32 @@ def create_responder_certification(
         msg = str(e).lower()
         if "no existe" in msg or "not found" in msg:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.put(
+    "/responders/{responder_id}/certifications/{certification_id}",
+    response_model=CertificationValidityOut,
+    status_code=status.HTTP_200_OK,
+    summary="Actualizar la vigencia de una certificación y retornar su nuevo estado",
+)
+def update_responder_certification(
+    responder_id: int,
+    certification_id: int,
+    certification_in: CertificationUpdate,
+    warning_days: Annotated[int, Query(ge=0)] = 30,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> CertificationValidityOut:
+    try:
+        return service.update_certification(
+            responder_id,
+            certification_id,
+            certification_in,
+            warning_days=warning_days,
+        )
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except DomainError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
 
 
