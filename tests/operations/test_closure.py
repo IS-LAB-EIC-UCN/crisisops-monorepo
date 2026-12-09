@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from pydantic import ValidationError
 
 from crisisops.modules.operations.exceptions import (
     CancellationReasonRequired,
@@ -12,6 +13,7 @@ from crisisops.modules.operations.exceptions import (
     ReleaseUnavailable,
 )
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
+from crisisops.modules.operations.schemas.mission import MissionCancel
 from crisisops.modules.operations.service.closure import (
     MissionClosureService,
     validar_cancelacion,
@@ -168,22 +170,35 @@ def test_grupo_c_sin_respuesta_deja_la_mision_como_estaba(accion, status, group_
 
 
 @pytest.mark.parametrize(
-    ("accion", "argumentos", "status", "evento", "nuevo"),
+    ("accion", "argumentos", "status", "evento", "nuevo", "motivo"),
     [
-        ("cancel", [], MissionStatus.PLANNED, "MISSION_CANCELLED", "CANCELLED"),
-        ("cancel", [], MissionStatus.READY, "MISSION_CANCELLED", "CANCELLED"),
-        ("cancel", ["Clima adverso"], MissionStatus.DISPATCHED, "MISSION_CANCELLED", "CANCELLED"),
-        ("start", [], MissionStatus.DISPATCHED, "MISSION_STARTED", "IN_PROGRESS"),
-        ("complete", [], MissionStatus.IN_PROGRESS, "MISSION_COMPLETED", "COMPLETED"),
+        ("cancel", [], MissionStatus.PLANNED, "MISSION_CANCELLED", "CANCELLED", None),
+        ("cancel", [""], MissionStatus.PLANNED, "MISSION_CANCELLED", "CANCELLED", None),
+        ("cancel", ["Lluvia"], MissionStatus.READY, "MISSION_CANCELLED", "CANCELLED", "Lluvia"),
+        ("cancel", ["Humo"], MissionStatus.DISPATCHED, "MISSION_CANCELLED", "CANCELLED", "Humo"),
+        ("start", [], MissionStatus.DISPATCHED, "MISSION_STARTED", "IN_PROGRESS", None),
+        ("complete", [], MissionStatus.IN_PROGRESS, "MISSION_COMPLETED", "COMPLETED", None),
     ],
 )
 def test_cada_cambio_de_estado_queda_en_la_bitacora(
-    accion, argumentos, status, evento, nuevo
+    accion, argumentos, status, evento, nuevo, motivo
 ) -> None:
     service, repository, _, _ = crear_servicio(status, Mock())
 
     getattr(service, accion)(7, *argumentos)
 
     repository.add_log.assert_called_once_with(
-        3, evento, mission_id=7, previous_status=status.value, new_status=nuevo
+        3, evento, mission_id=7, previous_status=status.value, new_status=nuevo, reason=motivo
     )
+
+
+@pytest.mark.parametrize(
+    ("reason", "es_valido"),
+    [(None, True), ("x" * 500, True), ("x" * 501, False)],
+)
+def test_motivo_de_cancelacion_tiene_un_largo_maximo(reason, es_valido) -> None:
+    if es_valido:
+        assert MissionCancel(reason=reason).reason == reason
+    else:
+        with pytest.raises(ValidationError):
+            MissionCancel(reason=reason)

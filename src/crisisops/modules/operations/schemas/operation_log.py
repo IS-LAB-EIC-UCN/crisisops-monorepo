@@ -15,6 +15,7 @@ class OperationLogResponse(BaseModel):
     actor: str
     previous_status: str | None
     new_status: str | None
+    reason: str | None = None
     created_at: datetime
 
     @field_validator("created_at")
