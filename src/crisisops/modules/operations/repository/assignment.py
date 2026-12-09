@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from crisisops.modules.operations.models import (
     AssignmentStatus,
@@ -12,10 +12,20 @@ from crisisops.modules.operations.models import (
 from crisisops.modules.operations.repository.mission import MissionsRepository
 
 ACTIVE_STATUSES = (AssignmentStatus.RESERVED, AssignmentStatus.CONFIRMED)
+LLAVE_BLOQUEO_RESERVAS = 4004
 
 
 class AssignmentsRepository(MissionsRepository):
     """Acceso a persistencia de asignaciones (HU-04). Hereda misiones, commit y rollback."""
+
+    def bloquear_reservas(self) -> None:
+        """Hace que otra reserva de D espere hasta que esta termine con commit o rollback.
+
+        Así dos reservas al mismo tiempo no ven libre el mismo recurso o la misma persona.
+        """
+        if self.db.get_bind().dialect.name != "postgresql":
+            return
+        self.db.execute(select(func.pg_advisory_xact_lock(LLAVE_BLOQUEO_RESERVAS)))
 
     def active_resource_assignments(self, requirement_id: int) -> list[MissionResourceAssignment]:
         statement = select(MissionResourceAssignment).where(

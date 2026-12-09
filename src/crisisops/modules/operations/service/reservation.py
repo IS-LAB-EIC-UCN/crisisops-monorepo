@@ -69,6 +69,7 @@ class ReservationService:
         self._release_assignment = release_assignment
 
     def reserve(self, mission_id: int) -> list[AssignmentResponse]:
+        self.repository.bloquear_reservas()
         mission = self.repository.get_mission(mission_id)
         resources = mission.resource_requirements if mission else []
         personnel = mission.personnel_requirements if mission else []

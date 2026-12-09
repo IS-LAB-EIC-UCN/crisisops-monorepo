@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 from pydantic import ValidationError
 
+from crisisops.modules.operations.dependencies import get_reservation_service
 from crisisops.modules.operations.exceptions import (
     InvalidMissionState,
     MissingMissionWindow,
@@ -16,6 +17,7 @@ from crisisops.modules.operations.exceptions import (
     ReservationServiceUnavailable,
 )
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
+from crisisops.modules.operations.schemas.assignment import AssignmentResponse
 from crisisops.modules.operations.schemas.mission import MissionCreate
 from crisisops.modules.operations.service.reservation import (
     ReservationService,
@@ -158,6 +160,18 @@ def test_reservar_guarda_vehiculo_y_conductor_y_confirma() -> None:
     repository.commit.assert_called_once()
 
 
+def test_reservar_bloquea_antes_de_leer_la_mision_y_lo_ocupado() -> None:
+    service, repository = crear_servicio(
+        create_assignment=Mock(return_value=1), release_resource=Mock()
+    )
+
+    service.reserve(7)
+
+    llamadas = [llamada[0] for llamada in repository.mock_calls]
+    assert llamadas[0] == "bloquear_reservas"
+    assert llamadas.index("bloquear_reservas") < llamadas.index("resources_in_use")
+
+
 @pytest.mark.parametrize(
     ("group_c_error", "expected_error"),
     [
@@ -191,3 +205,46 @@ def test_falla_al_compensar_igual_lanza_el_error_original() -> None:
     with pytest.raises(ReservationRejected):
         service.reserve(7)
     repository.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("error", "codigo"),
+    [
+        (MissionNotFound, 404),
+        (InvalidMissionState, 409),
+        (MissingMissionWindow, 409),
+        (NothingToReserve, 409),
+        (ReservationRejected, 409),
+        (ReservationServiceUnavailable, 503),
+    ],
+)
+def test_reservar_por_api_responde_el_codigo_de_cada_error(api_con_servicio, error, codigo) -> None:
+    client, service = api_con_servicio(get_reservation_service)
+    service.reserve.side_effect = error("No se pudo reservar.")
+
+    response = client.post("/api/v1/operations/missions/7/reserve")
+
+    assert response.status_code == codigo
+    assert response.json() == {"detail": "No se pudo reservar."}
+
+
+def test_reservar_por_api_devuelve_lo_reservado(api_con_servicio) -> None:
+    client, service = api_con_servicio(get_reservation_service)
+    service.reserve.return_value = [
+        AssignmentResponse(
+            id=1,
+            requirement_id=1,
+            kind="RESOURCE",
+            item_id=101,
+            external_ref="101",
+            status=AssignmentStatus.RESERVED,
+        )
+    ]
+
+    response = client.post("/api/v1/operations/missions/7/reserve")
+
+    assert response.status_code == 201
+    assert response.json()[0]["item_id"] == 101
+    assert response.json()[0]["status"] == "RESERVED"
+    service.reserve.assert_called_once_with(7)
+

@@ -251,3 +251,22 @@ def test_cancelar_por_api_con_motivo_muy_largo_no_llega_al_service(api_con_servi
 
     assert response.status_code == 422
     service.cancel.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("accion", "estado_final"),
+    [("start", MissionStatus.IN_PROGRESS), ("complete", MissionStatus.COMPLETED)],
+)
+def test_iniciar_y_completar_por_api_devuelven_la_mision(
+    api_con_servicio, mision, accion, estado_final
+) -> None:
+    client, service = api_con_servicio(get_closure_service)
+    mision.status = estado_final
+    getattr(service, accion).return_value = mision
+
+    response = client.post(f"/api/v1/operations/missions/7/{accion}")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == estado_final.value
+    getattr(service, accion).assert_called_once_with(7)
+

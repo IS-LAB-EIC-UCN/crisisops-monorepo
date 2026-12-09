@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from crisisops.modules.operations.dependencies import get_lifecycle_service
 from crisisops.modules.operations.exceptions import (
     InvalidMissionState,
     MissionNotFound,
@@ -129,3 +130,45 @@ def test_agregar_requisito_a_mision_ready_es_rechazado_sin_guardar() -> None:
 
     repository.add_resource_requirement.assert_not_called()
     repository.add_log.assert_not_called()
+
+
+def test_falla_al_confirmar_preparar_deshace_y_avisa_el_error() -> None:
+    repository, _ = crear_repositorio(activas=1)
+    repository.commit.side_effect = RuntimeError("Falló el commit")
+    service = MissionLifecycleService(repository)
+
+    with pytest.raises(RuntimeError):
+        service.prepare(7)
+
+    repository.rollback.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("error", "codigo"),
+    [
+        (MissionNotFound, 404),
+        (InvalidMissionState, 409),
+        (MissionRequirementsNotCovered, 409),
+    ],
+)
+def test_preparar_por_api_responde_el_codigo_de_cada_error(api_con_servicio, error, codigo) -> None:
+    client, service = api_con_servicio(get_lifecycle_service)
+    service.prepare.side_effect = error("No se pudo preparar.")
+
+    response = client.post("/api/v1/operations/missions/7/prepare")
+
+    assert response.status_code == codigo
+    assert response.json() == {"detail": "No se pudo preparar."}
+
+
+def test_preparar_por_api_devuelve_la_mision_ready(api_con_servicio, mision) -> None:
+    client, service = api_con_servicio(get_lifecycle_service)
+    mision.status = MissionStatus.READY
+    service.prepare.return_value = mision
+
+    response = client.post("/api/v1/operations/missions/7/prepare")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "READY"
+    service.prepare.assert_called_once_with(7)
+
