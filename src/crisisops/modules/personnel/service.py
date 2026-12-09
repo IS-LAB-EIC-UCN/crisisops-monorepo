@@ -14,9 +14,38 @@ from crisisops.modules.personnel.schemas import (
     CertificationCreate,
     CertificationUpdate,
     CertificationValidityOut,
+    RequisitoPerfilMision,
+    RequisitosMisionEntrada,
+    RequisitosMisionTraducidos,
     ResponderCertificationProfile,
     ResponderOut,
 )
+from crisisops.shared.enums import Priority, Severity
+
+PERFILES_POR_RIESGO: dict[Severity, dict[str, int]] = {
+    Severity.LOW: {
+        "DRIVER": 1,
+        "FIREFIGHTER": 1,
+    },
+    Severity.MEDIUM: {
+        "DRIVER": 1,
+        "FIREFIGHTER": 1,
+        "PARAMEDIC": 1,
+    },
+    Severity.HIGH: {
+        "DRIVER": 1,
+        "FIREFIGHTER": 2,
+        "PARAMEDIC": 1,
+        "RESCUE": 2,
+    },
+    Severity.CRITICAL: {
+        "DRIVER": 1,
+        "FIREFIGHTER": 2,
+        "PARAMEDIC": 2,
+        "RESCUE": 2,
+        "HAZMAT": 1,
+    },
+}
 
 
 class PersonnelNotFoundError(DomainError):
@@ -379,3 +408,59 @@ class PersonnelService:
             has_certification_alerts=has_alerts,
             eligible_for_critical_missions=not has_alerts,
         )
+
+    @staticmethod
+    def _normalizar_nivel_riesgo(nivel_riesgo: str | Severity | Priority) -> Severity:
+        if isinstance(nivel_riesgo, Severity):
+            return nivel_riesgo
+        valor = str(nivel_riesgo).strip().upper()
+        try:
+            return Severity(valor)
+        except ValueError as err:
+            raise DomainError(f"Nivel de riesgo invalido: {nivel_riesgo}.") from err
+
+    def traducir_requisitos_mision(
+        self, solicitud: RequisitosMisionEntrada
+    ) -> RequisitosMisionTraducidos:
+        nivel_riesgo = self._normalizar_nivel_riesgo(solicitud.nivel_riesgo)
+        cantidades_por_perfil = dict(PERFILES_POR_RIESGO[nivel_riesgo])
+
+        for requisito in solicitud.requisitos_adicionales:
+            codigo_perfil = requisito.perfil.strip().upper()
+            if not codigo_perfil or requisito.cantidad < 1:
+                raise DomainError("Requisito adicional de personal invalido.")
+            cantidades_por_perfil[codigo_perfil] = max(
+                cantidades_por_perfil.get(codigo_perfil, 0),
+                requisito.cantidad,
+            )
+
+        perfiles_requeridos = [
+            RequisitoPerfilMision(perfil=perfil, cantidad=cantidad)
+            for perfil, cantidad in cantidades_por_perfil.items()
+        ]
+        resultado = RequisitosMisionTraducidos(
+            mision_id=solicitud.mision_id,
+            nivel_riesgo=nivel_riesgo.value,
+            competencias_requeridas=list(cantidades_por_perfil.keys()),
+            perfiles_requeridos=perfiles_requeridos,
+            dotacion_minima=sum(cantidades_por_perfil.values()),
+        )
+        guardado = self.repository.guardar_requisitos_mision(resultado)
+        if not isinstance(guardado, RequisitosMisionTraducidos):
+            PersonnelRepository(None).guardar_requisitos_mision(resultado)
+        return resultado
+
+    def actualizar_requisitos_mision(
+        self, solicitud: RequisitosMisionEntrada
+    ) -> RequisitosMisionTraducidos:
+        return self.traducir_requisitos_mision(solicitud)
+
+    def obtener_requisitos_mision(self, mision_id: int) -> RequisitosMisionTraducidos:
+        resultado = self.repository.obtener_requisitos_mision(mision_id)
+        if resultado is not None and not isinstance(resultado, RequisitosMisionTraducidos):
+            resultado = PersonnelRepository(None).obtener_requisitos_mision(mision_id)
+        if resultado is None:
+            raise PersonnelNotFoundError(
+                f"No existen requisitos registrados para la mision {mision_id}."
+            )
+        return resultado
