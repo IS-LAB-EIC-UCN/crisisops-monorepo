@@ -1,11 +1,17 @@
 from datetime import date
-from typing import Any
 
 from fastapi import HTTPException, status
 
-from crisisops.modules.resources.models import Resource, implementos
+from crisisops.modules.resources.models import Resource, Vehiculo, implementos
 from crisisops.modules.resources.repository import ResourcesRepository
-from crisisops.modules.resources.schemas import ImplementoIn, ImplementoOut
+from crisisops.modules.resources.schemas import (
+    ImplementoIn,
+    ImplementoOut,
+    ResourceBaseOut,
+    ResourceDetailOut,
+    ResourceType,
+    VehiculoOut,
+)
 
 
 class ResourcesService:
@@ -15,14 +21,33 @@ class ResourcesService:
 
     def listar_recursos_disponibles(
         self,
-        tipo: str | None = None,
+        tipo: ResourceType | str | None = None,
         capacidad_min: int | None = None,
-    ) -> list[dict[str, Any]]:
-        return self.repository.obtener_disponibles(
-            tipo=tipo, capacidad_minima=capacidad_min
-        )
+    ) -> list[ResourceDetailOut]:
+        tipo_normalizado: str | None = None
+        if tipo is not None:
+            try:
+                tipo_normalizado = ResourceType(tipo.upper()).value
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Tipo de recurso inválido: '{tipo}'.",
+                ) from error
 
-    def obtener_recurso_por_id(self, id_recurso: int) -> ImplementoOut | Resource:
+        filas = self.repository.obtener_disponibles(
+            tipo=tipo_normalizado, capacidad_minima=capacidad_min
+        )
+        resultado: list[ResourceDetailOut] = []
+        for recurso, vehiculo, implemento in filas:
+            if vehiculo is not None:
+                resultado.append(self._a_vehiculo_out(recurso, vehiculo))
+            elif implemento is not None:
+                resultado.append(self._a_implemento_out(recurso, implemento))
+            else:
+                resultado.append(ResourceBaseOut.model_validate(recurso))
+        return resultado
+
+    def obtener_recurso_por_id(self, id_recurso: int) -> ResourceDetailOut:
         recurso = self.repository.obtener_por_id(id_recurso)
         if not recurso:
             raise HTTPException(
@@ -30,10 +55,12 @@ class ResourcesService:
                 detail=f"Recurso con id {id_recurso} no encontrado.",
             )
         implemento = self.repository.obtener_implemento(id_recurso)
-
         if implemento is not None:
             return self._a_implemento_out(recurso, implemento)
-        return recurso
+        vehiculo = self.repository.obtener_vehiculo(id_recurso)
+        if vehiculo is not None:
+            return self._a_vehiculo_out(recurso, vehiculo)
+        return ResourceBaseOut.model_validate(recurso)
 
     def registrar_implemento(self, datos: ImplementoIn) -> ImplementoOut:
         fecha_ingreso = date.today()
@@ -67,4 +94,24 @@ class ResourcesService:
             anio=implemento.año,
             tipoUso=implemento.tipo_uso,
             estadoFisico=implemento.estado_fisico,
+        )
+
+    @staticmethod
+    def _a_vehiculo_out(recurso: Resource, vehiculo: Vehiculo) -> VehiculoOut:
+        return VehiculoOut(
+            idRecurso=recurso.id,
+            nombreRecurso=recurso.name,
+            fechaIngreso=recurso.fecha_ingreso,
+            estadoRecurso=recurso.estado_recurso,
+            peso=recurso.peso,
+            patente=vehiculo.patente,
+            capacidad=vehiculo.capacidad,
+            modelo=vehiculo.modelo,
+            tipoVehiculo=vehiculo.tipo_vehiculo,
+            anio=vehiculo.año,
+            ubicacion=vehiculo.ubicacion,
+            ultimaMantencion=vehiculo.ultima_mantencion,
+            ancho=vehiculo.ancho,
+            largo=vehiculo.largo,
+            altura=vehiculo.altura,
         )

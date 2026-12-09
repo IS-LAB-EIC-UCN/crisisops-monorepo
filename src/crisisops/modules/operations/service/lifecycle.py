@@ -52,6 +52,13 @@ class MissionLifecycleService:
 
         try:
             mission.status = MissionStatus.READY
+            self.repository.add_log(
+                mission.operation_id,
+                "MISSION_READY",
+                mission_id=mission.id,
+                previous_status=MissionStatus.PLANNED.value,
+                new_status=MissionStatus.READY.value,
+            )
             self.repository.commit()
         except Exception:
             self.repository.rollback()

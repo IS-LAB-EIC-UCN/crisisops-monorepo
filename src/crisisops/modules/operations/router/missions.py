@@ -1,20 +1,32 @@
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
 
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.operations.dependencies import (
+    ClosureServiceDEP,
+    DispatchServiceDEP,
     LifecycleServiceDEP,
     MissionsServiceDEP,
+    ReadjustmentServiceDEP,
     ReservationServiceDEP,
 )
-from crisisops.modules.operations.models import MissionResourceRequirement
+from crisisops.modules.operations.models import MissionResourceRequirement, MissionStatus
 from crisisops.modules.operations.schemas.assignment import AssignmentResponse
-from crisisops.modules.operations.schemas.mission import MissionCreate, MissionResponse
+from crisisops.modules.operations.schemas.mission import (
+    MissionCancel,
+    MissionCreate,
+    MissionPriorityUpdate,
+    MissionResponse,
+    MissionSummaryResponse,
+)
 from crisisops.modules.operations.schemas.requirement import (
     PersonnelRequirementResponse,
     RequirementCreate,
     RequirementResponse,
     ResourceRequirementResponse,
 )
+from crisisops.modules.operations.service.readjustment import AssignmentKind
 
 router = APIRouter(prefix="/operations", tags=["Grupo D - Operaciones y despacho"])
 
@@ -41,6 +53,30 @@ def create_mission(
         ) from error
 
     return MissionResponse.model_validate(mission)
+
+
+@router.get(
+    "/{operation_id}/missions",
+    response_model=list[MissionSummaryResponse],
+    status_code=status.HTTP_200_OK,
+    responses={404: {"description": "Operación no encontrada."}},
+    summary="Listar las misiones de una operación con filtro opcional por estado",
+)
+def list_operation_missions(
+    operation_id: int,
+    service: MissionsServiceDEP,
+    status_filter: Annotated[MissionStatus | None, Query(alias="status")] = None,
+) -> list[MissionSummaryResponse]:
+    """Devuelve las misiones de la operación; filtra por ?status=... si se indica."""
+    try:
+        missions = service.list_missions(operation_id, status_filter)
+    except DomainError as error:
+        raise HTTPException(
+            status_code=getattr(error, "status_code", status.HTTP_400_BAD_REQUEST),
+            detail=str(error),
+        ) from error
+
+    return [MissionSummaryResponse.model_validate(mission) for mission in missions]
 
 
 @router.post(
@@ -145,4 +181,86 @@ def prepare_mission(
             detail=str(error),
         ) from error
 
+    return MissionResponse.model_validate(mission)
+
+
+@router.post(
+    "/missions/{mission_id}/dispatch",
+    response_model=MissionResponse,
+    responses={409: {"description": "Estado inválido o confirmación rechazada."},
+               503: {"description": "Grupo B o C no responde."}},
+)
+def dispatch_mission(mission_id: int, service: DispatchServiceDEP) -> MissionResponse:
+    try:
+        mission = service.dispatch(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.post("/missions/{mission_id}/cancel", response_model=MissionResponse)
+def cancel_mission(
+    mission_id: int, service: ClosureServiceDEP, payload: MissionCancel | None = None
+) -> MissionResponse:
+    try:
+        mission = service.cancel(mission_id, payload.reason if payload else None)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.post("/missions/{mission_id}/start", response_model=MissionResponse)
+def start_mission(mission_id: int, service: ClosureServiceDEP) -> MissionResponse:
+    try:
+        mission = service.start(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.post("/missions/{mission_id}/complete", response_model=MissionResponse)
+def complete_mission(mission_id: int, service: ClosureServiceDEP) -> MissionResponse:
+    try:
+        mission = service.complete(mission_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.patch(
+    "/missions/{mission_id}/priority",
+    response_model=MissionResponse,
+    responses={
+        404: {"description": "Misión no encontrada."},
+        409: {"description": "La misión ya está terminada."},
+    },
+    summary="Cambiar la prioridad de una misión indicando el motivo",
+)
+def change_mission_priority(
+    mission_id: int, payload: MissionPriorityUpdate, service: ReadjustmentServiceDEP
+) -> MissionResponse:
+    try:
+        mission = service.change_priority(mission_id, payload.priority)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return MissionResponse.model_validate(mission)
+
+
+@router.post(
+    "/missions/{mission_id}/assignments/{kind}/{assignment_id}/release",
+    response_model=MissionResponse,
+    responses={
+        404: {"description": "Misión o asignación no encontrada."},
+        409: {"description": "El estado no permite liberar la asignación."},
+        503: {"description": "Grupo B o C no responde."},
+    },
+    summary="Liberar una asignación de una misión PLANNED o READY",
+)
+def release_mission_assignment(
+    mission_id: int, kind: AssignmentKind, assignment_id: int, service: ReadjustmentServiceDEP
+) -> MissionResponse:
+    try:
+        mission = service.release_assignment(mission_id, kind, assignment_id)
+    except DomainError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
     return MissionResponse.model_validate(mission)
