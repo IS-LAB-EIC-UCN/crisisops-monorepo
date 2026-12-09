@@ -30,7 +30,7 @@ class EvacuationOrder(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     emergency_id: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default=EvacuationStatus.ACTIVE.value
+        String(30), nullable=False, default=EvacuationStatus.DRAFT.value
     )
     people_in_motion: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     updated_at: Mapped[datetime] = mapped_column(
@@ -90,10 +90,7 @@ class ShelterAdmission(Base):
         Integer, ForeignKey("shelters.id"), nullable=False, index=True
     )
     evacuee_code: Mapped[str] = mapped_column(
-        String(50),
-        ForeignKey("evacuee_records.evacuee_code"),
-        nullable=False,
-        index=True,
+        String(50), ForeignKey("evacuee_records.evacuee_code"), nullable=False, index=True
     )
     people_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     status: Mapped[str] = mapped_column(
@@ -105,17 +102,42 @@ class ShelterAdmission(Base):
     departed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class NotificationChannel(StrEnum):
+    BANDEJA_INTERNA = "BANDEJA_INTERNA"
+
+
+class NotificationStatus(StrEnum):
+    ENTREGADA = "ENTREGADA"
+    FALLIDA = "FALLIDA"
+
+
+class NotificationAttempt(Base):
+
+    __tablename__ = "notification_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    evacuation_order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("evacuation_orders.id"), nullable=False, index=True
+    )
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
+    channel: Mapped[str] = mapped_column(
+        String(30), nullable=False, default=NotificationChannel.BANDEJA_INTERNA.value
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=NotificationStatus.ENTREGADA.value
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class FamilyGroup(Base):
     __tablename__ = "family_groups"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    family_group_code: Mapped[str] = mapped_column(
-        String(50), unique=True, nullable=False
-    )
+    family_group_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
 
@@ -123,16 +145,10 @@ class EvacueeRecord(Base):
     __tablename__ = "evacuee_records"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    evacuee_code: Mapped[str] = mapped_column(
-        String(50), unique=True, nullable=False, index=True
-    )
+    evacuee_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
     family_group_id: Mapped[int | None] = mapped_column(
-        Integer,
-        ForeignKey("family_groups.id"),
-        nullable=True,
+        Integer, ForeignKey("family_groups.id"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )

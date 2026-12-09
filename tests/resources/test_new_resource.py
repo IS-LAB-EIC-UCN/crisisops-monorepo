@@ -1,5 +1,6 @@
 from datetime import date
 
+import pytest
 from sqlalchemy import select
 
 from crisisops.modules.resources.models import Resource, implementos
@@ -95,3 +96,29 @@ def test_consulta_ficha_id(client):
     assert body["tipoUso"] == FICHA["tipoUso"]
     assert body["estadoFisico"] == FICHA["estadoFisico"]
     assert body["anio"] == registrado["anio"]
+
+@pytest.mark.parametrize("estado", ["RESERVED", "DEPLOYED"])
+def test_estado_inicial_no_permitido(client, db_session, estado):
+    # Responde 400 y no guarda: un recurso nuevo no puede venir reservado ni desplegado
+
+    response = client.post(URL, json={**FICHA, "estadoRecurso": estado})
+
+    assert response.status_code == 400
+    assert estado in response.json()["detail"]
+    assert db_session.scalars(select(Resource)).all() == []
+
+@pytest.mark.parametrize("estado", ["EN MANTENIMIENTO", "OUT_OF_SERVICE"])
+def test_estado_inicial_permitido(client, estado):
+    # Responde 201: además de DISPONIBLE se puede registrar en mantenimiento o fuera de servicio
+
+    response = client.post(URL, json={**FICHA, "estadoRecurso": estado})
+
+    assert response.status_code == 201
+    assert response.json()["estadoRecurso"] == estado
+
+def test_id_fuera_de_rango(client):
+    # Un id que no cabe en la base responde 422 en vez de un error interno
+
+    response = client.get(f"{URL}/100000000000000000000")
+
+    assert response.status_code == 422

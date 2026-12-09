@@ -1,15 +1,19 @@
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crisisops.modules.evacuation.models import (
+    AdmissionStatus,
     EvacuationOrder,
+    EvacueeRecord,
+    FamilyGroup,
+    NotificationAttempt,
     PeopleMovement,
     Shelter,
     ShelterAdmission,
-    EvacueeRecord,
-    FamilyGroup,
+    ShelterStatus,
 )
 
 
@@ -77,6 +81,17 @@ class AdmisionRepository:
         stmt = select(Shelter).where(Shelter.id == refugio_id).with_for_update()
         return self.db.scalars(stmt).first()
 
+    def get_evacuado(self, codigo_evacuado: str) -> EvacueeRecord | None:
+        stmt = select(EvacueeRecord).where(EvacueeRecord.evacuee_code == codigo_evacuado)
+        return self.db.scalars(stmt).first()
+
+    def tiene_admision_activa(self, codigo_evacuado: str) -> bool:
+        stmt = select(ShelterAdmission.id).where(
+            ShelterAdmission.evacuee_code == codigo_evacuado,
+            ShelterAdmission.status == AdmissionStatus.ACTIVE.value,
+        )
+        return self.db.scalars(stmt).first() is not None
+
     def guardar_admision(
         self,
         refugio_id: int,
@@ -114,23 +129,115 @@ class EstadoRefugioRepository:
         self.db.rollback()
 
 
+class InstruccionesRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden(self, orden_id: int) -> EvacuationOrder | None:
+        return self.db.get(EvacuationOrder, orden_id)
+
+    def guardar_intento(self, intento: NotificationAttempt) -> NotificationAttempt:
+        self.db.add(intento)
+        self.db.flush()
+        return intento
+
+    def listar_intentos(self, orden_id: int) -> list[NotificationAttempt]:
+        stmt = (
+            select(NotificationAttempt)
+            .where(NotificationAttempt.evacuation_order_id == orden_id)
+            .order_by(NotificationAttempt.created_at.desc(), NotificationAttempt.id.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class ReasignacionRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_refugios_bloqueados(self, ids: Iterable[int]) -> dict[int, Shelter]:
+        stmt = (
+            select(Shelter)
+            .where(Shelter.id.in_(sorted(set(ids))))
+            .order_by(Shelter.id)
+            .with_for_update()
+        )
+        return {refugio.id: refugio for refugio in self.db.scalars(stmt).all()}
+
+    def get_admision_bloqueada(self, admision_id: int) -> ShelterAdmission | None:
+        stmt = (
+            select(ShelterAdmission)
+            .where(ShelterAdmission.id == admision_id)
+            .with_for_update()
+        )
+        return self.db.scalars(stmt).first()
+
+    def guardar_admision(
+        self,
+        refugio_id: int,
+        codigo_evacuado: str,
+        personas: int,
+    ) -> ShelterAdmission:
+        admision = ShelterAdmission(
+            shelter_id=refugio_id,
+            evacuee_code=codigo_evacuado,
+            people_count=personas,
+        )
+        self.db.add(admision)
+        self.db.flush()
+        return admision
+
+    def listar_disponibles(self, personas: int) -> list[Shelter]:
+        cupos = Shelter.capacity - Shelter.current_occupancy
+        stmt = (
+            select(Shelter)
+            .where(Shelter.status == ShelterStatus.OPEN.value, cupos >= personas)
+            .order_by(cupos.desc(), Shelter.id)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class OrdenEvacuacionRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden_para_actualizar(self, orden_id: int) -> EvacuationOrder | None:
+        stmt = select(EvacuationOrder).where(EvacuationOrder.id == orden_id).with_for_update()
+        return self.db.scalars(stmt).first()
+
+    def agregar(self, orden: EvacuationOrder) -> EvacuationOrder:
+        self.db.add(orden)
+        self.db.flush()
+        return orden
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+
 class EvacueeRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
 
     def get_evacuee_by_code(self, code: str) -> EvacueeRecord | None:
-        stmt = select(EvacueeRecord).where(
-            EvacueeRecord.evacuee_code == code
-        )
+        stmt = select(EvacueeRecord).where(EvacueeRecord.evacuee_code == code)
         return self.db.scalars(stmt).first()
 
     def get_family_group(self, group_id: int) -> FamilyGroup | None:
         return self.db.get(FamilyGroup, group_id)
 
     def get_family_group_by_code(self, code: str) -> FamilyGroup | None:
-        stmt = select(FamilyGroup).where(
-            FamilyGroup.family_group_code == code
-        )
+        stmt = select(FamilyGroup).where(FamilyGroup.family_group_code == code)
         return self.db.scalars(stmt).first()
 
     def save_evacuee(self, evacuee: EvacueeRecord) -> EvacueeRecord:
@@ -148,9 +255,3 @@ class EvacueeRepository:
 
     def rollback(self) -> None:
         self.db.rollback()
-
-    def update_evacuee(self, evacuee: EvacueeRecord) -> EvacueeRecord:
-        self.db.add(evacuee)
-        self.db.flush()
-        return evacuee
-    

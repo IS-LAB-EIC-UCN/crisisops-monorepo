@@ -1,7 +1,13 @@
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from crisisops.modules.operations.models import AssignmentStatus
+from crisisops.modules.operations.schemas.assignment import (
+    PersonnelAssignmentRead,
+    ResourceAssignmentRead,
+)
 
 
 class RequirementType(StrEnum):
@@ -47,3 +53,35 @@ class PersonnelRequirementResponse(BaseModel):
 
 
 RequirementResponse = ResourceRequirementResponse | PersonnelRequirementResponse
+
+
+class _MissionRequirementResponse(BaseModel):
+    """Base común para requisitos con asignaciones activas y cobertura (HU-09)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    mission_id: int
+    quantity: int
+    assignments: list = Field(default_factory=list)
+
+    @field_validator("assignments", mode="before")
+    @classmethod
+    def keep_active_assignments(cls, assignments: list) -> list:
+        """Muestra solo las asignaciones RESERVED o CONFIRMED; las RELEASED no cuentan."""
+        return [a for a in assignments if a.status != AssignmentStatus.RELEASED]
+
+    @computed_field
+    @property
+    def covered(self) -> bool:
+        return len(self.assignments) >= self.quantity
+
+
+class MissionResourceRequirementResponse(_MissionRequirementResponse):
+    resource_type: str
+    assignments: list[ResourceAssignmentRead] = Field(default_factory=list)
+
+
+class MissionPersonnelRequirementResponse(_MissionRequirementResponse):
+    profile: str
+    assignments: list[PersonnelAssignmentRead] = Field(default_factory=list)
