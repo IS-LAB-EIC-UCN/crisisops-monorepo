@@ -7,10 +7,12 @@ from crisisops.modules.resources.exceptions import (
     EstadoInicialInvalido,
     PatenteDuplicada,
     RecursoNoEncontrado,
+    TransicionNoPermitida,
 )
 from crisisops.modules.resources.models import Resource, Vehiculo, implementos
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import (
+    CambioEstadoOut,
     ImplementoIn,
     ImplementoOut,
     ResourceBaseOut,
@@ -28,6 +30,26 @@ ESTADOS_INICIALES = {
     ResourceStatus.DISPONIBLE,
     ResourceStatus.EN_MANTENIMIENTO,
     ResourceStatus.OUT_OF_SERVICE,
+}
+
+# Cambios de estado permitidos (HU-04-T01): acción -> (estados de origen, estado nuevo).
+# Va por acción y no por par de estados porque liberar puede dejar en mantenimiento un
+# recurso reservado, pero enviarlo a mantenimiento directamente no (HU-06 y HU-10).
+TRANSICIONES = {
+    "reservar": ({ResourceStatus.DISPONIBLE}, ResourceStatus.RESERVED),
+    "desplegar": ({ResourceStatus.RESERVED}, ResourceStatus.DEPLOYED),
+    # Solo para Operaciones (Grupo D), cuando un despacho falla y hay que revertirlo.
+    "deshacer el despliegue": ({ResourceStatus.DEPLOYED}, ResourceStatus.RESERVED),
+    "liberar": (
+        {ResourceStatus.RESERVED, ResourceStatus.DEPLOYED},
+        ResourceStatus.DISPONIBLE,
+    ),
+    "liberar a mantenimiento": (
+        {ResourceStatus.RESERVED, ResourceStatus.DEPLOYED},
+        ResourceStatus.EN_MANTENIMIENTO,
+    ),
+    "enviar a mantenimiento": ({ResourceStatus.DISPONIBLE}, ResourceStatus.EN_MANTENIMIENTO),
+    "retornar a servicio": ({ResourceStatus.EN_MANTENIMIENTO}, ResourceStatus.DISPONIBLE),
 }
 
 
@@ -178,3 +200,42 @@ class ResourcesService:
                 f"Un recurso nuevo no puede registrarse como {estado.value}. "
                 f"Estados permitidos: {permitidos}."
             )
+
+    @staticmethod
+    def validar_transicion(estado_actual: str, accion: str) -> ResourceStatus:
+        origenes, estado_nuevo = TRANSICIONES[accion]
+        if estado_actual not in origenes:
+            permitidos = " o ".join(f"'{estado.value}'" for estado in sorted(origenes))
+            raise TransicionNoPermitida(
+                f"No se puede {accion}: el recurso está en estado '{estado_actual}' "
+                f"y debe estar en {permitidos}."
+            )
+        return estado_nuevo
+
+    def desplegar(self, id_recurso: int) -> CambioEstadoOut:
+        return self._cambiar_estado(id_recurso, "desplegar")
+
+    def _cambiar_estado(self, id_recurso: int, accion: str) -> CambioEstadoOut:
+        recurso = self.repository.obtener_por_id(id_recurso)
+        if not recurso:
+            raise RecursoNoEncontrado(f"Recurso con id {id_recurso} no encontrado.")
+
+        estado_anterior = recurso.estado_recurso
+        estado_nuevo = self.validar_transicion(estado_anterior, accion)
+
+        if not self.repository.cambiar_estado(id_recurso, estado_anterior, estado_nuevo.value):
+            # Otra petición cambió el estado entre la lectura y la actualización.
+            recurso = self.repository.obtener_por_id(id_recurso)
+            if not recurso:
+                raise RecursoNoEncontrado(f"Recurso con id {id_recurso} no encontrado.")
+            raise TransicionNoPermitida(
+                f"No se puede {accion}: el recurso cambió a '{recurso.estado_recurso}' "
+                "mientras se procesaba la solicitud."
+            )
+
+        return CambioEstadoOut(
+            idRecurso=recurso.id,
+            nombreRecurso=recurso.name,
+            estadoAnterior=estado_anterior,
+            estadoActual=estado_nuevo.value,
+        )
