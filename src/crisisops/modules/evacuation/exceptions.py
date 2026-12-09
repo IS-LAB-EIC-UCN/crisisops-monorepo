@@ -85,3 +85,11 @@ class AlertaAllClearOrdenActiva(DomainError):
             f"No se puede emitir una alerta ALL_CLEAR porque la orden de evacuación "
             f"{orden_id} sigue en estado ACTIVE."
         )
+
+
+class ReasignacionMismoRefugio(DomainError):
+    def __init__(self, refugio_id: int) -> None:
+        super().__init__(
+            f"La admisión ya está en el refugio {refugio_id}; "
+            "el refugio de destino debe ser distinto al de origen."
+        )

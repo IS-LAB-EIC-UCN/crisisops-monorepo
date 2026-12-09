@@ -157,3 +157,36 @@ class AlertOut(BaseModel):
     message: str | None
     channel: str
     created_at: datetime
+    orden_id: int
+    mensaje: str
+    canal: NotificationChannel
+    estado: NotificationStatus
+    fecha: datetime
+
+
+class RefugioDisponibleOut(BaseModel):
+    refugio_id: int
+    nombre: str
+    ubicacion: str
+    capacidad: int
+    ocupacion_actual: int
+    cupos_disponibles: int
+
+
+class ReasignacionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    destino_id: int = Field(gt=0, description="ID del refugio que recibe a las personas.")
+
+
+class ReasignacionOut(BaseModel):
+    admision_origen_id: int
+    admision_destino_id: int
+    codigo_evacuado: str
+    personas: int
+    refugio_origen_id: int
+    refugio_destino_id: int
+    ocupacion_origen: int
+    ocupacion_destino: int
+    estado_origen: ShelterStatus
+    estado_destino: ShelterStatus

@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from crisisops.modules.evacuation.models import (
     PeopleMovement,
     Shelter,
     ShelterAdmission,
+    ShelterStatus,
 )
 
 
@@ -191,6 +193,58 @@ class AlertRepository:
         self.db.add(alerta)
         self.db.flush()
         return alerta
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class ReasignacionRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_refugios_bloqueados(self, ids: Iterable[int]) -> dict[int, Shelter]:
+        stmt = (
+            select(Shelter)
+            .where(Shelter.id.in_(sorted(set(ids))))
+            .order_by(Shelter.id)
+            .with_for_update()
+        )
+        return {refugio.id: refugio for refugio in self.db.scalars(stmt).all()}
+
+    def get_admision_bloqueada(self, admision_id: int) -> ShelterAdmission | None:
+        stmt = (
+            select(ShelterAdmission)
+            .where(ShelterAdmission.id == admision_id)
+            .with_for_update()
+        )
+        return self.db.scalars(stmt).first()
+
+    def guardar_admision(
+        self,
+        refugio_id: int,
+        codigo_evacuado: str,
+        personas: int,
+    ) -> ShelterAdmission:
+        admision = ShelterAdmission(
+            shelter_id=refugio_id,
+            evacuee_code=codigo_evacuado,
+            people_count=personas,
+        )
+        self.db.add(admision)
+        self.db.flush()
+        return admision
+
+    def listar_disponibles(self, personas: int) -> list[Shelter]:
+        cupos = Shelter.capacity - Shelter.current_occupancy
+        stmt = (
+            select(Shelter)
+            .where(Shelter.status == ShelterStatus.OPEN.value, cupos >= personas)
+            .order_by(cupos.desc(), Shelter.id)
+        )
+        return list(self.db.scalars(stmt).all())
 
     def confirmar(self) -> None:
         self.db.commit()
