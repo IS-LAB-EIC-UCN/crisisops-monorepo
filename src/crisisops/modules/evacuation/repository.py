@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from crisisops.modules.evacuation.models import (
     EvacuationOrder,
+    NotificationAttempt,
     PeopleMovement,
     Shelter,
     ShelterAdmission,

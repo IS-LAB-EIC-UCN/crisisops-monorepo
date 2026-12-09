@@ -1,9 +1,14 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from crisisops.modules.evacuation.models import EvacuationStatus, ShelterStatus
+from crisisops.modules.evacuation.models import (
+    EvacuationStatus,
+    NotificationChannel,
+    NotificationStatus,
+    ShelterStatus,
+)
 
 
 class EvacuationOut(BaseModel):

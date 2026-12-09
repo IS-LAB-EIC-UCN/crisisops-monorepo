@@ -14,6 +14,7 @@ from crisisops.modules.evacuation.exceptions import (
     SalidaYaRegistrada,
 )
 from crisisops.modules.evacuation.models import EvacuationStatus
+from crisisops.modules.evacuation.notifications import BandejaInterna, CanalNotificacion
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
