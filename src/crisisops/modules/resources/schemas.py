@@ -34,6 +34,10 @@ class ResourceBaseOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
+    @property
+    def id(self) -> int:
+        return self.idRecurso
+
 
 class ImplementoOut(ResourceBaseOut):
     tipoRecurso: Literal["IMPLEMENTO"] = "IMPLEMENTO"
