@@ -8,9 +8,13 @@ from crisisops.modules.personnel.models import (
     PersonnelAssignment,
     Responder,
     ResponderSkill,
+    ResponderUnavailability,
     Shift,
     Skill,
 )
+from crisisops.modules.personnel.schemas import RequisitosMisionTraducidos
+
+_REQUISITOS_POR_MISION: dict[int, RequisitosMisionTraducidos] = {}
 
 
 class PersonnelRepository:
@@ -162,3 +166,55 @@ class PersonnelRepository:
             Certification.responder_id == responder_id,
         )
         return self.db.scalars(stmt).first()
+
+    def guardar_requisitos_mision(
+        self, requisitos: RequisitosMisionTraducidos
+    ) -> RequisitosMisionTraducidos:
+        _REQUISITOS_POR_MISION[requisitos.mision_id] = requisitos
+        return requisitos
+
+    def obtener_requisitos_mision(
+        self, mision_id: int
+    ) -> RequisitosMisionTraducidos | None:
+        return _REQUISITOS_POR_MISION.get(mision_id)
+
+    @staticmethod
+    def limpiar_requisitos_mision() -> None:
+        _REQUISITOS_POR_MISION.clear()
+
+    def save_unavailability(
+        self, unavailability: ResponderUnavailability
+    ) -> ResponderUnavailability:
+        self.db.add(unavailability)
+        self.db.commit()
+        self.db.refresh(unavailability)
+        return unavailability
+
+    def get_responder_unavailabilities(self, responder_id: int) -> list[ResponderUnavailability]:
+        stmt = (
+            select(ResponderUnavailability)
+            .where(ResponderUnavailability.responder_id == responder_id)
+            .order_by(ResponderUnavailability.starts_at)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_overlapping_unavailabilities(
+        self, responder_id: int, start_time: datetime, end_time: datetime
+    ) -> list[ResponderUnavailability]:
+        stmt = (
+            select(ResponderUnavailability)
+            .where(
+                ResponderUnavailability.responder_id == responder_id,
+                ResponderUnavailability.starts_at < end_time,
+                ResponderUnavailability.ends_at > start_time,
+            )
+            .order_by(ResponderUnavailability.starts_at)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_unavailable_responder_ids(self, start_time: datetime, end_time: datetime) -> set[int]:
+        stmt = select(ResponderUnavailability.responder_id).where(
+            ResponderUnavailability.starts_at < end_time,
+            ResponderUnavailability.ends_at > start_time,
+        )
+        return set(self.db.scalars(stmt).all())

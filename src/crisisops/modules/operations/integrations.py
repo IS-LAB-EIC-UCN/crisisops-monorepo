@@ -88,6 +88,11 @@ def deploy_resource_in_group_b(resource_id: int) -> None:
     return None
 
 
+def undo_deploy_resource_in_group_b(resource_id: int) -> None:
+    """Simulado: Grupo B revierte el despliegue (DEPLOYED -> RESERVED) si el despacho falla."""
+    return None
+
+
 def release_resource_in_group_b(resource_id: int) -> None:
     """Simulado: Grupo B libera el recurso (vuelve a DISPONIBLE)."""
     return None
@@ -131,6 +136,11 @@ def create_assignment_in_group_c(
 
 def confirm_assignment_in_group_c(assignment_id: int) -> None:
     """Simulado: Grupo C confirma la asignación (RESERVED -> ACTIVE)."""
+    return None
+
+
+def undo_confirm_assignment_in_group_c(assignment_id: int) -> None:
+    """Simulado: Grupo C revierte la confirmación (ACTIVE -> RESERVED) si el despacho falla."""
     return None
 
 

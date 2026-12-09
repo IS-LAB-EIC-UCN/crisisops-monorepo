@@ -1,6 +1,7 @@
+from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from crisisops.modules.operations.models import AssignmentStatus
 
@@ -12,3 +13,23 @@ class AssignmentResponse(BaseModel):
     item_id: int
     external_ref: str | None
     status: AssignmentStatus
+
+
+class ResourceAssignmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    resource_id: int
+    external_ref: str | None
+    status: AssignmentStatus
+    assigned_at: datetime
+
+
+class PersonnelAssignmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    responder_id: int
+    external_ref: str | None
+    status: AssignmentStatus
+    assigned_at: datetime

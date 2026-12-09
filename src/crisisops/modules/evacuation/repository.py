@@ -194,6 +194,23 @@ class ReasignacionRepository:
         self.db.rollback()
 
 
+class OrdenEvacuacionRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden_para_actualizar(self, orden_id: int) -> EvacuationOrder | None:
+        stmt = select(EvacuationOrder).where(EvacuationOrder.id == orden_id).with_for_update()
+        return self.db.scalars(stmt).first()
+
+    def agregar(self, orden: EvacuationOrder) -> EvacuationOrder:
+        self.db.add(orden)
+        self.db.flush()
+        return orden
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+
 class ShelterRepository:
     """Persistencia para el registro y administración de refugios (HU-09)."""
 
