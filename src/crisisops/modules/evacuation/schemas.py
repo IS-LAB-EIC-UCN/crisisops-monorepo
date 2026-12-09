@@ -141,14 +141,6 @@ class EvacuationOrderDetailOut(BaseModel):
     zones: list[EvacuationZoneOut]
 
 
-class InstruccionIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    mensaje: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
-    ] = Field(description="Instrucciones de evacuación para los civiles.")
-
-
 class AlertIn(BaseModel):
     evacuation_order_id: int = Field(gt=0)
     alert_type: AlertType
@@ -167,11 +159,6 @@ class AlertOut(BaseModel):
     message: str | None
     channel: str
     created_at: datetime
-    orden_id: int
-    mensaje: str
-    canal: NotificationChannel
-    estado: NotificationStatus
-    fecha: datetime
 
 
 class RefugioDisponibleOut(BaseModel):
@@ -200,3 +187,20 @@ class ReasignacionOut(BaseModel):
     ocupacion_destino: int
     estado_origen: ShelterStatus
     estado_destino: ShelterStatus
+
+
+class InstruccionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mensaje: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="Instrucciones de evacuación para los civiles.")
+
+
+class InstruccionOut(BaseModel):
+    id: int
+    orden_id: int
+    mensaje: str
+    canal: NotificationChannel
+    estado: NotificationStatus
+    fecha: datetime

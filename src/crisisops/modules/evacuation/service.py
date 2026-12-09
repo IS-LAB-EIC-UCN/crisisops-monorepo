@@ -343,22 +343,45 @@ class InstruccionesService:
         self.repository = repository
         self.canal = canal
 
+    def registrar_instrucciones(self, orden_id: int, mensaje: str) -> InstruccionOut:
+        try:
+            orden = self.repository.get_orden(orden_id)
+            if orden is None:
+                raise OrdenEvacuacionNoEncontrada(orden_id)
+
+            if orden.status != EvacuationStatus.ACTIVE.value:
+                raise OrdenEvacuacionNoActiva(orden_id, orden.status)
+
+            intento = self.repository.guardar_intento(
+                NotificationAttempt(evacuation_order_id=orden.id, message=mensaje)
+            )
+            self.canal.entregar(intento)
             self.repository.confirmar()
         except Exception:
             self.repository.deshacer()
             raise
 
-        orden_actualizada = self.repository.get_orden_con_zonas(orden_id)
-        if orden_actualizada is None:
-            raise OrdenEvacuacionNoEncontrada(orden_id)
-        return EvacuationOrderDetailOut.model_validate(orden_actualizada)
+        return self._a_instruccion(intento)
 
-    def obtener_orden(self, orden_id: int) -> EvacuationOrderDetailOut:
-        """Consulta una orden de evacuación con su fase actual y sus zonas asociadas."""
-        orden = self.repository.get_orden_con_zonas(orden_id)
-        if orden is None:
+    def listar_instrucciones(self, orden_id: int) -> list[InstruccionOut]:
+        if self.repository.get_orden(orden_id) is None:
             raise OrdenEvacuacionNoEncontrada(orden_id)
-        return EvacuationOrderDetailOut.model_validate(orden)
+
+        return [
+            self._a_instruccion(intento)
+            for intento in self.repository.listar_intentos(orden_id)
+        ]
+
+    @staticmethod
+    def _a_instruccion(intento: NotificationAttempt) -> InstruccionOut:
+        return InstruccionOut(
+            id=intento.id,
+            orden_id=intento.evacuation_order_id,
+            mensaje=intento.message,
+            canal=intento.channel,
+            estado=intento.status,
+            fecha=intento.created_at,
+        )
 
 
 class SimulatedAlertDispatcher:
@@ -413,16 +436,19 @@ class AlertService:
                 mensaje=mensaje,
             )
             alerta.status = self.dispatcher.dispatch(alerta).value
-    @staticmethod
-    def _a_instruccion(intento: NotificationAttempt) -> InstruccionOut:
-        return InstruccionOut(
-            id=intento.id,
-            orden_id=intento.evacuation_order_id,
-            mensaje=intento.message,
-            canal=intento.channel,
-            estado=intento.status,
-            fecha=intento.created_at,
-        )
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return AlertOut.model_validate(alerta)
+
+    def obtener_alerta(self, alerta_id: int) -> AlertOut:
+        """Consulta una alerta simulada por su id."""
+        alerta = self.repository.get_alerta(alerta_id)
+        if alerta is None:
+            raise AlertaNoEncontrada(alerta_id)
+        return AlertOut.model_validate(alerta)
 
 
 class ReasignacionService:
@@ -494,14 +520,6 @@ class ReasignacionService:
             self.repository.deshacer()
             raise
 
-        return AlertOut.model_validate(alerta)
-
-    def obtener_alerta(self, alerta_id: int) -> AlertOut:
-        """Consulta una alerta simulada por su id."""
-        alerta = self.repository.get_alerta(alerta_id)
-        if alerta is None:
-            raise AlertaNoEncontrada(alerta_id)
-        return AlertOut.model_validate(alerta)
         return ReasignacionOut(
             admision_origen_id=admision.id,
             admision_destino_id=nueva_admision.id,

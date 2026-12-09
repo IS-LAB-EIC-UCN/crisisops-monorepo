@@ -178,3 +178,32 @@ class Alert(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class NotificationChannel(StrEnum):
+    BANDEJA_INTERNA = "BANDEJA_INTERNA"
+
+
+class NotificationStatus(StrEnum):
+    ENTREGADA = "ENTREGADA"
+    FALLIDA = "FALLIDA"
+
+
+class NotificationAttempt(Base):
+
+    __tablename__ = "notification_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    evacuation_order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("evacuation_orders.id"), nullable=False, index=True
+    )
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
+    channel: Mapped[str] = mapped_column(
+        String(30), nullable=False, default=NotificationChannel.BANDEJA_INTERNA.value
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=NotificationStatus.ENTREGADA.value
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
