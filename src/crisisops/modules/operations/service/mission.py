@@ -1,6 +1,7 @@
 from crisisops.modules.operations.exceptions import (
     CatalogUnavailable,
     InvalidCatalogItem,
+    InvalidMissionState,
     MissionNotFound,
 )
 from crisisops.modules.operations.models import (
@@ -18,19 +19,34 @@ from crisisops.modules.operations.schemas.requirement import (
 from crisisops.modules.operations.service.operation import OperationsService
 
 
+def validar_mision_editable(mission_id: int, status: MissionStatus) -> None:
+    """Después de PLANNED no se agregan requisitos (regla propia del equipo)."""
+    if status != MissionStatus.PLANNED:
+        raise InvalidMissionState(
+            f"La misión {mission_id} está {status.value}; solo se agregan requisitos en PLANNED."
+        )
+
+
 class MissionsService(OperationsService):
     """Casos de uso de misiones y requisitos (HU-02). Hereda constructor y get_operation."""
 
     def create_mission(self, operation_id: int, data: MissionCreate) -> Mission:
         """Crea una misión en estado PLANNED si existe la operación."""
-        self.get_operation(operation_id)
-
         try:
+            self.get_operation(operation_id)
             mission = self.repository.create_mission(
                 operation_id=operation_id,
                 name=data.name,
                 priority=data.priority,
                 status=MissionStatus.PLANNED,
+                planned_start_at=data.planned_start_at,
+                planned_end_at=data.planned_end_at,
+            )
+            self.repository.add_log(
+                operation_id,
+                "MISSION_CREATED",
+                mission_id=mission.id,
+                new_status=MissionStatus.PLANNED.value,
             )
             self.repository.commit()
         except Exception:
@@ -46,13 +62,23 @@ class MissionsService(OperationsService):
             raise MissionNotFound(f"La misión {mission_id} no existe.")
         return mission
 
+    def list_missions(
+        self,
+        operation_id: int,
+        status: MissionStatus | None = None,
+    ) -> list[Mission]:
+        """Lista las misiones de una operación, filtrando opcionalmente por estado."""
+        self.get_operation(operation_id)
+        return self.repository.list_missions_for_operation(operation_id, status)
+
     def add_requirement(
         self,
         mission_id: int,
         data: RequirementCreate,
     ) -> MissionResourceRequirement | MissionPersonnelRequirement:
         """Agrega un requisito de recurso o personal validando los catálogos."""
-        self.get_mission(mission_id)
+        mission = self.get_mission(mission_id)
+        validar_mision_editable(mission_id, mission.status)
 
         try:
             if isinstance(data, ResourceRequirementCreate):
@@ -96,6 +122,9 @@ class MissionsService(OperationsService):
             else:
                 raise InvalidCatalogItem("Tipo de requisito no soportado.")
 
+            self.repository.add_log(
+                mission.operation_id, "MISSION_REQUIREMENT_ADDED", mission_id=mission_id
+            )
             self.repository.commit()
         except Exception:
             self.repository.rollback()

@@ -1,8 +1,32 @@
 """T9.3 - Límites temporales de la indisponibilidad excepcional (H09)."""
 from datetime import UTC, datetime
-from unittest.mock import Mock
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from crisisops.core.database import Base
+from crisisops.modules.personnel.models import (
+    Certification,
+    PersonnelAssignment,
+    Responder,
+    ResponderSkill,
+    ResponderUnavailability,
+    Shift,
+    Skill,
+)
+from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.service import PersonnelService
+
+TABLAS = [
+    Responder,
+    Skill,
+    ResponderSkill,
+    Certification,
+    Shift,
+    PersonnelAssignment,
+    ResponderUnavailability,
+]
 
 
 def fecha(hora: int) -> datetime:
@@ -10,14 +34,31 @@ def fecha(hora: int) -> datetime:
 
 
 def servicio_con_brigadistas(*ids):
-    repo = Mock()
-    repo.get_active_responders.return_value = [Mock(id=i) for i in ids]
-    repo.get_covering_shift.return_value = Mock()
-    repo.responder_has_skill.return_value = Mock()
-    repo.get_skill.return_value = Mock(requires_certification=False)
-    repo.get_overlapping_assignments.return_value = []
-    repo.get_available_on_shift_responders.return_value = [Mock(id=i) for i in ids]
-    return PersonnelService(repo)
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(engine, tables=[t.__table__ for t in TABLAS])
+    session = Session(engine)
+    session.add(Skill(code="RESCUE", name="Rescate", requires_certification=False))
+    for responder_id in ids:
+        session.add(
+            Responder(
+                id=responder_id,
+                name=f"Brigadista {responder_id}",
+                badge_number=f"B-{responder_id}",
+                role="RESCUE",
+            )
+        )
+        session.add(ResponderSkill(responder_id=responder_id, skill_code="RESCUE"))
+        session.add(
+            Shift(
+                responder_id=responder_id,
+                start_time=datetime(2026, 12, 1, 0, 0, tzinfo=UTC),
+                end_time=datetime(2026, 12, 2, 0, 0, tzinfo=UTC),
+            )
+        )
+    session.commit()
+    return PersonnelService(PersonnelRepository(session))
 
 
 def elegibles(servicio, inicio, fin):

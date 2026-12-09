@@ -14,11 +14,20 @@ from crisisops.modules.personnel.models import (
     PersonnelAssignment,
     Responder,
     ResponderSkill,
+    ResponderUnavailability,
     Shift,
     Skill,
 )
 
-TABLAS = [Responder, Skill, ResponderSkill, Certification, Shift, PersonnelAssignment]
+TABLAS = [
+    Responder,
+    Skill,
+    ResponderSkill,
+    Certification,
+    Shift,
+    PersonnelAssignment,
+    ResponderUnavailability,
+]
 
 
 def h(hour, day=1):
