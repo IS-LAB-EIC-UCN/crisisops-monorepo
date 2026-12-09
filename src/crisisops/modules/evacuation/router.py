@@ -19,6 +19,7 @@ from crisisops.modules.evacuation.exceptions import (
 )
 from crisisops.modules.evacuation.integrations import get_affected_zones_from_group_a
 from crisisops.modules.evacuation.models import EvacuationStatus
+from crisisops.modules.evacuation.notifications import BandejaInterna, CanalNotificacion
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,

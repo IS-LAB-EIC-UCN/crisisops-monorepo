@@ -19,8 +19,10 @@ from crisisops.modules.evacuation.models import (
     AdmissionStatus,
     EvacuationOrder,
     EvacuationStatus,
+    NotificationAttempt,
     ShelterStatus,
 )
+from crisisops.modules.evacuation.notifications import CanalNotificacion
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
@@ -33,6 +35,7 @@ from crisisops.modules.evacuation.schemas import (
     EstadoRefugioOut,
     EvacuationOrderDetailOut,
     EvacuationOut,
+    InstruccionOut,
     MovimientoPersonasOut,
     SalidaOut,
     SituacionRefugioOut,
