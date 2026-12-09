@@ -95,6 +95,23 @@ class EstadoRefugioOut(BaseModel):
     cupos_disponibles: int
 
 
+class InstruccionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mensaje: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="Instrucciones de evacuación para los civiles.")
+
+
+class InstruccionOut(BaseModel):
+    id: int
+    orden_id: int
+    mensaje: str
+    canal: NotificationChannel
+    estado: NotificationStatus
+    fecha: datetime
+
+
 class RefugioDisponibleOut(BaseModel):
     refugio_id: int
     nombre: str

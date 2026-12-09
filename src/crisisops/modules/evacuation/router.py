@@ -7,6 +7,8 @@ from crisisops.core.database import get_db
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     OcupacionInconsistente,
+    OrdenEvacuacionNoActiva,
+    OrdenEvacuacionNoEncontrada,
     ReasignacionMismoRefugio,
     RefugioNoEncontrado,
     RefugioNoHabilitado,
@@ -18,6 +20,7 @@ from crisisops.modules.evacuation.notifications import BandejaInterna, CanalNoti
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     EstadoRefugioRepository,
+    InstruccionesRepository,
     ReasignacionRepository,
     SalidaRepository,
     SituacionRepository,
@@ -28,6 +31,8 @@ from crisisops.modules.evacuation.schemas import (
     EstadoRefugioIn,
     EstadoRefugioOut,
     EvacuationOut,
+    InstruccionIn,
+    InstruccionOut,
     ReasignacionIn,
     ReasignacionOut,
     RefugioDisponibleOut,
@@ -38,6 +43,7 @@ from crisisops.modules.evacuation.schemas import (
 from crisisops.modules.evacuation.service import (
     AdmisionService,
     EstadoRefugioService,
+    InstruccionesService,
     ReasignacionService,
     SalidaService,
     SituacionService,
@@ -169,6 +175,57 @@ def cambiar_estado_refugio(
     try:
         return service.cambiar_estado(refugio_id=refugio_id, nuevo_estado=datos.status)
     except RefugioNoEncontrado as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+
+
+def get_canal_notificacion() -> CanalNotificacion:
+    return BandejaInterna()
+
+
+def get_instrucciones_service(
+    db: Annotated[Session, Depends(get_db)],
+    canal: Annotated[CanalNotificacion, Depends(get_canal_notificacion)],
+) -> InstruccionesService:
+    return InstruccionesService(InstruccionesRepository(db), canal)
+
+
+@router.post(
+    "/evacuations/{orden_id}/instructions",
+    response_model=InstruccionOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar instrucciones de evacuación para los civiles",
+    responses={
+        404: {"description": "Orden de evacuación no encontrada"},
+        409: {"description": "La orden de evacuación no está ACTIVE"},
+    },
+)
+def registrar_instrucciones(
+    orden_id: Annotated[int, Path(gt=0, description="ID de la orden de evacuación")],
+    datos: InstruccionIn,
+    service: Annotated[InstruccionesService, Depends(get_instrucciones_service)],
+) -> InstruccionOut:
+    try:
+        return service.registrar_instrucciones(orden_id=orden_id, mensaje=datos.mensaje)
+    except OrdenEvacuacionNoEncontrada as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except OrdenEvacuacionNoActiva as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.get(
+    "/evacuations/{orden_id}/instructions",
+    response_model=list[InstruccionOut],
+    status_code=status.HTTP_200_OK,
+    summary="Consultar las instrucciones de una orden de evacuación",
+    responses={404: {"description": "Orden de evacuación no encontrada"}},
+)
+def consultar_instrucciones(
+    orden_id: Annotated[int, Path(gt=0, description="ID de la orden de evacuación")],
+    service: Annotated[InstruccionesService, Depends(get_instrucciones_service)],
+) -> list[InstruccionOut]:
+    try:
+        return service.listar_instrucciones(orden_id=orden_id)
+    except OrdenEvacuacionNoEncontrada as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
 
 

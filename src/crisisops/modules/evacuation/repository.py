@@ -115,6 +115,33 @@ class EstadoRefugioRepository:
         self.db.rollback()
 
 
+class InstruccionesRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden(self, orden_id: int) -> EvacuationOrder | None:
+        return self.db.get(EvacuationOrder, orden_id)
+
+    def guardar_intento(self, intento: NotificationAttempt) -> NotificationAttempt:
+        self.db.add(intento)
+        self.db.flush()
+        return intento
+
+    def listar_intentos(self, orden_id: int) -> list[NotificationAttempt]:
+        stmt = (
+            select(NotificationAttempt)
+            .where(NotificationAttempt.evacuation_order_id == orden_id)
+            .order_by(NotificationAttempt.created_at.desc(), NotificationAttempt.id.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
 class ReasignacionRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
