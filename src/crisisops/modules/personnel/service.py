@@ -12,10 +12,15 @@ from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.schemas import (
     AssignmentCreate,
     CertificationCreate,
+    CertificationUpdate,
     CertificationValidityOut,
     ResponderCertificationProfile,
     ResponderOut,
 )
+
+
+class PersonnelNotFoundError(DomainError):
+    """El brigadista o la certificación solicitados no existen."""
 
 
 class PersonnelService:
@@ -217,10 +222,48 @@ class PersonnelService:
 
         return missing_skills
 
-    def add_skill_to_responder(self, responder_id: int, skill_code: str) -> ResponderSkill:
+    def _assert_responder_exists(self, responder_id: int) -> Responder:
         responder = self.repository.get_responder(responder_id)
         if responder is None:
-            raise DomainError(f"El brigadista con ID {responder_id} no existe.")
+            raise PersonnelNotFoundError(
+                f"No existe un brigadista con ID {responder_id}."
+            )
+        return responder
+
+    def list_certifications(self, responder_id: int) -> list[Certification]:
+        self._assert_responder_exists(responder_id)
+        return self.repository.get_responder_certifications(responder_id)
+
+    def update_certification(
+        self,
+        responder_id: int,
+        certification_id: int,
+        data: CertificationUpdate,
+        warning_days: int = 30,
+        reference_date: datetime | None = None,
+    ) -> CertificationValidityOut:
+        self._assert_responder_exists(responder_id)
+
+        certification = self.repository.get_certification(responder_id, certification_id)
+        if certification is None:
+            raise PersonnelNotFoundError(
+                f"No existe la certificación {certification_id} "
+                f"para el brigadista {responder_id}."
+            )
+
+        certification.issued_at = self._to_utc(data.issued_at)
+        certification.expires_at = self._to_utc(data.expires_at)
+        updated = self.repository.save_certification(certification)
+
+        return self._to_validity_out(
+            updated,
+            self.get_certification_status(
+                updated, reference_date=reference_date, warning_days=warning_days
+            ),
+        )
+
+    def add_skill_to_responder(self, responder_id: int, skill_code: str) -> ResponderSkill:
+        self._assert_responder_exists(responder_id)
 
         existing = self.repository.responder_has_skill(responder_id, skill_code)
         if existing is not None:
@@ -234,9 +277,7 @@ class PersonnelService:
         return self.repository.add_responder_skill(assoc)
 
     def add_certification(self, responder_id: int, data: CertificationCreate) -> Certification:
-        responder = self.repository.get_responder(responder_id)
-        if responder is None:
-            raise DomainError(f"El brigadista con ID {responder_id} no existe.")
+        self._assert_responder_exists(responder_id)
 
         skill = self.repository.get_skill(data.skill_code)
         if skill is None:
@@ -245,10 +286,10 @@ class PersonnelService:
         cert = Certification(
             responder_id=responder_id,
             skill_code=data.skill_code,
-            issued_at=data.issued_at,
-            expires_at=data.expires_at,
+            issued_at=self._to_utc(data.issued_at),
+            expires_at=self._to_utc(data.expires_at),
         )
-        return self.repository.add_certification(cert)
+        return self.repository.save_certification(cert)
 
     @staticmethod
     def _to_utc(dt: datetime) -> datetime:
@@ -316,9 +357,7 @@ class PersonnelService:
         warning_days: int = 30,
         reference_date: datetime | None = None,
     ) -> ResponderCertificationProfile:
-        responder = self.repository.get_responder(responder_id)
-        if responder is None:
-            raise DomainError(f"El brigadista con ID {responder_id} no existe.")
+        responder = self._assert_responder_exists(responder_id)
 
         now = self._to_utc(reference_date or datetime.now(UTC))
         certifications = [
