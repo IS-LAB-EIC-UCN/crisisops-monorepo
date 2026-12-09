@@ -17,3 +17,7 @@ class EstadoInicialInvalido(DomainError):
 
 class PatenteDuplicada(DomainError):
     status_code = 409
+
+
+class TransicionNoPermitida(DomainError):
+    status_code = 409
