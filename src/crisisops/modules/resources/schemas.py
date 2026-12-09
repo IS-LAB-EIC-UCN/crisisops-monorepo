@@ -70,6 +70,13 @@ class VehiculoOut(ResourceBaseOut):
     altura: float
 
 
+class CambioEstadoOut(BaseModel):
+    idRecurso: int
+    nombreRecurso: str
+    estadoAnterior: str
+    estadoActual: str
+
+
 class RecursoBaseIn(BaseModel):
     nombreRecurso: TextoObligatorio
     estadoRecurso: ResourceStatus
