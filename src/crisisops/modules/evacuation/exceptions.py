@@ -37,3 +37,32 @@ class RefugioSinCupos(DomainError):
             f"Cupos disponibles: {cupos_disponibles}; "
             f"personas solicitadas: {personas_solicitadas}."
         )
+
+
+class RefugioNoHabilitado(DomainError):
+    def __init__(self, refugio_id: int, estado: str) -> None:
+        super().__init__(
+            f"El refugio {refugio_id} está en estado {estado} y no admite ingresos; "
+            "debe estar OPEN para registrar admisiones."
+        )
+
+
+class OrdenEvacuacionNoEncontrada(DomainError):
+    def __init__(self, orden_id: int) -> None:
+        super().__init__(f"Orden de evacuación con id {orden_id} no encontrada.")
+
+
+class OrdenEvacuacionNoActiva(DomainError):
+    def __init__(self, orden_id: int, estado: str) -> None:
+        super().__init__(
+            f"La orden de evacuación {orden_id} está en estado {estado}; "
+            "solo se registran instrucciones para órdenes ACTIVE."
+        )
+
+
+class ReasignacionMismoRefugio(DomainError):
+    def __init__(self, refugio_id: int) -> None:
+        super().__init__(
+            f"La admisión ya está en el refugio {refugio_id}; "
+            "el refugio de destino debe ser distinto al de origen."
+        )

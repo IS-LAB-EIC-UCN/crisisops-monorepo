@@ -34,6 +34,10 @@ class ResourceBaseOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
+    @property
+    def id(self) -> int:
+        return self.idRecurso
+
 
 class ImplementoOut(ResourceBaseOut):
     tipoRecurso: Literal["IMPLEMENTO"] = "IMPLEMENTO"
@@ -56,6 +60,7 @@ class VehiculoOut(ResourceBaseOut):
     largo: float
     altura: float
 
+
 class ImplementoIn(BaseModel):
     nombreRecurso: str = Field(min_length=1, max_length=100)
     estadoRecurso: ResourceStatus
@@ -72,7 +77,11 @@ ResourceDetailOut = ImplementoOut | VehiculoOut | ResourceBaseOut
 
 class ValidacionCertificacionIn(BaseModel):
     responder_id: int = Field(gt=0, description="ID del operador a validar")
-    skill_code: str = Field(min_length=1, max_length=50, description="Código de la habilidad requerida")
+    skill_code: str = Field(
+        min_length=1,
+        max_length=50,
+        description="Código de la habilidad requerida",
+    )
 
 
 class ValidacionCertificacionOut(BaseModel):
@@ -80,4 +89,3 @@ class ValidacionCertificacionOut(BaseModel):
     responder_id: int
     skill_code: str
     mensaje: str
-
