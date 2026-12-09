@@ -85,6 +85,25 @@ class PersonnelService:
             ResponderSkill(responder_id=responder_id, skill_code=skill_code)
         )
     #fin H06 (T6.1)----------
+
+    def find_specialists(
+        self, skill_codes: list[str] | None = None, role: str | None = None
+    ) -> list[Responder]:
+        codes = list(
+            dict.fromkeys(code.strip().upper() for code in (skill_codes or []) if code.strip())
+        )
+        role_code = role.strip().upper() if role and role.strip() else None
+        if not codes and role_code is None:
+            raise DomainError("Debe indicar al menos una competencia o un rol para la búsqueda.")
+
+        for code in codes:
+            if self.repository.get_skill(code) is None:
+                raise DomainError(f"La competencia {code} no existe.")
+
+        responders = self.repository.find_active_responders_by_skills(codes)
+        if role_code is not None:
+            responders = [r for r in responders if r.role.upper() == role_code]
+        return sorted(responders, key=lambda r: r.id)
     def get_eligible_responders(
         self,
         required_skills,
