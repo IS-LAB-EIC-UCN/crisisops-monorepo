@@ -312,3 +312,18 @@ def test_overview_response_time_p95_within_three_seconds(anonymous_client, heade
     assert within_limit >= 95, (
         f"Solo {within_limit} de 100 consultas respondieron en 3 segundos o menos."
     )
+
+
+def test_panel_includes_supervisor_overview_section(client):
+    response = client.get(f"{URL}/panel")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert 'id="overviewForm"' in response.text
+    assert 'id="overviewComparisonBody"' in response.text
+    assert 'id="overviewOnlyChanged"' in response.text
+    assert 'id="overview_action"' in response.text
+    assert 'id="overview_date_from"' in response.text
+    assert 'id="overview_date_to"' in response.text
+    assert "/overview" in response.text
+
