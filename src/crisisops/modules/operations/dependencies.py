@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Annotated
 
 from fastapi import Depends
@@ -5,14 +6,23 @@ from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
 from crisisops.modules.operations.integrations import (
+    create_assignment_in_group_c,
+    get_available_resources_from_group_b,
+    get_eligible_responders_from_group_c,
     get_emergency_status_from_group_a,
     get_personnel_profiles_from_group_c,
     get_resource_types_from_group_b,
+    release_assignment_in_group_c,
+    release_resource_in_group_b,
+    reserve_resource_in_group_b,
 )
+from crisisops.modules.operations.repository.assignment import AssignmentsRepository
 from crisisops.modules.operations.repository.mission import MissionsRepository
 from crisisops.modules.operations.repository.operation import OperationsRepository
+from crisisops.modules.operations.service.lifecycle import MissionLifecycleService
 from crisisops.modules.operations.service.mission import MissionsService
 from crisisops.modules.operations.service.operation import OperationsService
+from crisisops.modules.operations.service.reservation import ReservationService
 
 
 def get_operations_service(
@@ -21,7 +31,7 @@ def get_operations_service(
     """Crea el caso de uso para cada petición usando el repositorio local."""
     repository = OperationsRepository(db)
     return OperationsService(
-        get_emergency_status_from_group_a,
+        partial(get_emergency_status_from_group_a, db),
         repository,
         get_resource_types=get_resource_types_from_group_b,
         get_personnel_profiles=get_personnel_profiles_from_group_c,
@@ -34,12 +44,36 @@ def get_missions_service(
     """Igual que get_operations_service, pero con el service y repositorio de misiones."""
     repository = MissionsRepository(db)
     return MissionsService(
-        get_emergency_status_from_group_a,
+        partial(get_emergency_status_from_group_a, db),
         repository,
         get_resource_types=get_resource_types_from_group_b,
         get_personnel_profiles=get_personnel_profiles_from_group_c,
     )
 
 
+def get_reservation_service(
+    db: Annotated[Session, Depends(get_db)],
+) -> ReservationService:
+    """Reserva de misiones (HU-04) con las integraciones de Grupo B y C."""
+    return ReservationService(
+        AssignmentsRepository(db),
+        get_available_resources=partial(get_available_resources_from_group_b, db),
+        reserve_resource=reserve_resource_in_group_b,
+        release_resource=release_resource_in_group_b,
+        get_eligible_responders=partial(get_eligible_responders_from_group_c, db),
+        create_assignment=create_assignment_in_group_c,
+        release_assignment=release_assignment_in_group_c,
+    )
+
+
+def get_lifecycle_service(
+    db: Annotated[Session, Depends(get_db)],
+) -> MissionLifecycleService:
+    """Cambios de estado de una misión (HU-05)."""
+    return MissionLifecycleService(AssignmentsRepository(db))
+
+
 ServiceDEP = Annotated[OperationsService, Depends(get_operations_service)]
 MissionsServiceDEP = Annotated[MissionsService, Depends(get_missions_service)]
+ReservationServiceDEP = Annotated[ReservationService, Depends(get_reservation_service)]
+LifecycleServiceDEP = Annotated[MissionLifecycleService, Depends(get_lifecycle_service)]

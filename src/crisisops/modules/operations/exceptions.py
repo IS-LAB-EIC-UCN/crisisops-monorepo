@@ -41,3 +41,39 @@ class CatalogUnavailable(DomainError):
     """No se pudo consultar el catálogo de Grupo B o C."""
 
     status_code = 503
+
+
+class InvalidMissionState(DomainError):
+    """El estado actual de la misión no permite la acción pedida."""
+
+    status_code = 409
+
+
+class MissingMissionWindow(DomainError):
+    """La misión no tiene hora de inicio y de término."""
+
+    status_code = 409
+
+
+class NothingToReserve(DomainError):
+    """La misión no tiene requisitos pendientes de cubrir."""
+
+    status_code = 409
+
+
+class ReservationRejected(DomainError):
+    """Grupo B o C no pudo entregar lo que pedía un requisito."""
+
+    status_code = 409
+
+
+class ReservationServiceUnavailable(DomainError):
+    """Grupo B o C no respondió durante la reserva."""
+
+    status_code = 503
+
+
+class MissionRequirementsNotCovered(DomainError):
+    """La misión no tiene todos sus requisitos cubiertos."""
+
+    status_code = 409
