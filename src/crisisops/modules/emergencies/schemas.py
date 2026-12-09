@@ -14,12 +14,15 @@ from crisisops.shared.enums import Severity
 
 class ValidationDecision(BaseModel):
 
+    model_config = ConfigDict(str_strip_whitespace=True)
     approved: bool
     reason: str|None = Field(default=None, description=
     "Obligatorio cuando approved=False porque indica el motivo del rechazo")
 
 
 class EmergencyCreate(BaseModel):
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     type: EmergencyType
 
@@ -41,12 +44,14 @@ class EmergencyCreate(BaseModel):
 
     date_time: datetime
 
-    reported_by : str
+    reported_by : str = Field(min_length=1, max_length=120)
 
 
 
 
 class EmergencyUpdate(BaseModel):
+
+    model_config = ConfigDict(str_strip_whitespace=True)
     type: EmergencyType | None = None
 
     type_detail: str | None = Field(
@@ -77,7 +82,7 @@ class EmergencyUpdate(BaseModel):
 
 class EmergencyRead(BaseModel):
 
-    model_config = ConfigDict(from_attributes=True) #Pydantic solo sabe estrcuturar datos cuando se
+    model_config = ConfigDict(from_attributes=True)#Pydantic solo sabe estrcuturar datos cuando se
     # les pasa un diccionario, los ORM guardan datos como atributos
 
     id: int
@@ -101,7 +106,7 @@ class EmergencyRead(BaseModel):
 '''
 class EmergencyValidate(BaseModel):
 
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, str_strip_whitespace=True)
 
     type: EmergencyType
     title: str = Field(min_length=15)
