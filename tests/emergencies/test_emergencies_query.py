@@ -1,5 +1,7 @@
 """HU-02: consultar el estado y el nivel de severidad de una emergencia."""
 
+from time import perf_counter
+
 URL = "/api/v1/emergencies"
 
 
@@ -48,6 +50,29 @@ def test_query_returns_status_and_severity(client):
     assert body["status"] == "REPORTED"
     assert body["severity"] == "HIGH"
     assert body["updated_at"] is not None
+
+def test_query_response_time_p95(client):
+    """RNF-01 en el entorno local de pruebas con SQLite en memoria."""
+    emergency_id = _create(client, REPORT_WITH_SEVERITY)
+    url = f"{URL}/{emergency_id}"
+    durations = []
+
+    for _ in range(100):
+        start = perf_counter()
+        response = client.get(url)
+        durations.append(perf_counter() - start)
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["id"] == emergency_id
+        assert body["status"] == "REPORTED"
+        assert body["severity"] == "HIGH"
+
+    # Con 100 consultas, la número 95 en orden de duración marca el límite.
+    p95 = sorted(durations)[94]
+    print(f"HU-02 | 100 consultas | p95 = {p95 * 1000:.2f} ms")
+    assert p95 <= 3.0, f"Menos del 95 % respondió en 3 segundos (p95 = {p95:.4f} s)"
+
 
 def test_query_without_assigned_severity_returns_null(client):
     emergency_id = _create(client, MINIMAL_REPORT)
