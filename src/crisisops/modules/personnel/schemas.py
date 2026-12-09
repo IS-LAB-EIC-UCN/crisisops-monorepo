@@ -1,6 +1,12 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 class AssignmentCreate(BaseModel):
@@ -15,6 +21,17 @@ class AssignmentResponse(BaseModel):
     start_at: datetime
     end_at: datetime
     status: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+#H06 - creacion de skill
+class ResponderSkillCreate(BaseModel):
+    skill_code: str = Field(min_length=1, max_length=50)
+
+# relacion skill con responder
+class ResponderSkillOut(BaseModel):
+    responder_id: int
+    skill_code: str
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -86,17 +103,46 @@ class CertificationCreate(BaseModel):
     )
     issued_at: datetime = Field(
         ...,
-        description="Fecha y hora de emisión",
+        description="Fecha y hora de emisión de la certificación",
     )
     expires_at: datetime = Field(
         ...,
-        description="Fecha y hora de expiración",
+        description="Fecha y hora de expiración de la certificación",
     )
+
+    @field_validator("skill_code")
+    @classmethod
+    def validate_skill_code(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("El código de competencia no puede estar vacío.")
+        return cleaned
 
     @model_validator(mode="after")
     def validate_dates(self) -> "CertificationCreate":
-        if self.expires_at <= self.issued_at:
-            raise ValueError("expires_at debe ser posterior a issued_at")
+        if _to_utc(self.expires_at) <= _to_utc(self.issued_at):
+            raise ValueError(
+                "La fecha de expiración debe ser posterior a la fecha de emisión."
+            )
+        return self
+
+
+class CertificationUpdate(BaseModel):
+    issued_at: datetime = Field(
+        ...,
+        description="Fecha y hora de emisión de la certificación",
+    )
+    expires_at: datetime = Field(
+        ...,
+        description="Fecha y hora de expiración de la certificación",
+    )
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "CertificationUpdate":
+        if _to_utc(self.expires_at) <= _to_utc(self.issued_at):
+            raise ValueError(
+                "La fecha de expiración debe ser posterior a la fecha de emisión."
+            )
         return self
 
 
@@ -132,4 +178,3 @@ class ResponderCertificationProfile(BaseModel):
         ...,
         description="False si alguna certificación está vencida o próxima a vencer",
     )
-

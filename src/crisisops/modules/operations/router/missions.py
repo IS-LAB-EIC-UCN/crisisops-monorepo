@@ -1,7 +1,11 @@
 from fastapi import APIRouter, HTTPException, status
 
 from crisisops.core.exceptions import DomainError
-from crisisops.modules.operations.dependencies import MissionsServiceDEP, ReservationServiceDEP
+from crisisops.modules.operations.dependencies import (
+    LifecycleServiceDEP,
+    MissionsServiceDEP,
+    ReservationServiceDEP,
+)
 from crisisops.modules.operations.models import MissionResourceRequirement
 from crisisops.modules.operations.schemas.assignment import AssignmentResponse
 from crisisops.modules.operations.schemas.mission import MissionCreate, MissionResponse
@@ -116,3 +120,29 @@ def reserve_mission(
             status_code=getattr(error, "status_code", status.HTTP_400_BAD_REQUEST),
             detail=str(error),
         ) from error
+
+
+@router.post(
+    "/missions/{mission_id}/prepare",
+    response_model=MissionResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Misión no encontrada."},
+        409: {"description": "La misión no está PLANNED o le faltan requisitos por cubrir."},
+    },
+    summary="Pasar una misión a READY si tiene todos sus requisitos cubiertos",
+)
+def prepare_mission(
+    mission_id: int,
+    service: LifecycleServiceDEP,
+) -> MissionResponse:
+    """Pasa la misión de PLANNED a READY; si falta algo, indica qué."""
+    try:
+        mission = service.prepare(mission_id)
+    except DomainError as error:
+        raise HTTPException(
+            status_code=getattr(error, "status_code", status.HTTP_400_BAD_REQUEST),
+            detail=str(error),
+        ) from error
+
+    return MissionResponse.model_validate(mission)

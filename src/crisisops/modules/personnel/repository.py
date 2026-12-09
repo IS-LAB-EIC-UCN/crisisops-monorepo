@@ -46,6 +46,19 @@ class PersonnelRepository:
     # ---------- H02 (T2.3) ----------
     def get_active_responders(self):
         return list(self.db.scalars(select(Responder).where(Responder.is_active.is_(True))))
+    
+    # ------H06(T6.2)  -----------
+    def find_active_responders_by_skills(
+        self, skill_codes: list[str]
+    ) -> list[Responder]:
+        stmt = select(Responder).where(Responder.is_active.is_(True))
+
+        for skill_code in dict.fromkeys(skill_codes):
+            stmt = stmt.where(
+                Responder.skills.any(ResponderSkill.skill_code == skill_code)
+            )
+
+        return list(self.db.scalars(stmt))
 
     def get_responder(self, responder_id: int) -> Responder | None:
         return self.db.scalars(select(Responder).where(Responder.id == responder_id)).first()
@@ -56,7 +69,7 @@ class PersonnelRepository:
         self.db.refresh(responder_skill)
         return responder_skill
 
-    def add_certification(self, certification: Certification) -> Certification:
+    def save_certification(self, certification: Certification) -> Certification:
         self.db.add(certification)
         self.db.commit()
         self.db.refresh(certification)
@@ -140,3 +153,12 @@ class PersonnelRepository:
             ~has_active_assignment,
         )
         return list(self.db.scalars(stmt).all())
+
+    def get_certification(
+        self, responder_id: int, certification_id: int
+    ) -> Certification | None:
+        stmt = select(Certification).where(
+            Certification.id == certification_id,
+            Certification.responder_id == responder_id,
+        )
+        return self.db.scalars(stmt).first()

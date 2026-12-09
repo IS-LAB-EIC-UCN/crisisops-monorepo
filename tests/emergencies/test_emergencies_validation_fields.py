@@ -86,6 +86,13 @@ def test_incomplete_report_fields(client, db_session):
     assert emergency is not None
     assert emergency.status == EmergencyStatus.REPORTED
 
-    
 
+def test_other_type_requires_detail(client):
+    emergency_id = _create_emergency(client, {**VALID_REPORT, "type":
+    "OTHER"})
+
+    body = _validate_fields(client, emergency_id).json()
+
+    assert body["ready_for_validation"] is False
+    assert list(body["errors_fields"]) == ["type_detail"]
 
