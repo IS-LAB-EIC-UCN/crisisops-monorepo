@@ -10,7 +10,7 @@ from crisisops.modules.operations.integrations import (
     get_personnel_profiles_from_group_c,
     get_resource_types_from_group_b,
 )
-from crisisops.modules.operations.models import Operation
+from crisisops.modules.operations.models import Operation, OperationLog
 from crisisops.modules.operations.repository.operation import OperationsRepository
 from crisisops.modules.operations.schemas.operation import OperationCreate
 
@@ -51,6 +51,7 @@ class OperationsService:
             operation = self.repository.create_operation(
                 emergency_id=data.emergency_id, name=data.name, priority=data.priority
             )
+            self.repository.add_log(operation.id, "OPERATION_CREATED")
             self.repository.commit()
         except Exception:
             self.repository.rollback()
@@ -62,3 +63,8 @@ class OperationsService:
         if operation is None:
             raise OperationNotFound(f"La operación {operation_id} no existe.")
         return operation
+
+    def get_operation_log(self, operation_id: int) -> list[OperationLog]:
+        """Bitácora de la operación en el orden en que ocurrieron los eventos (HU-08)."""
+        self.get_operation(operation_id)
+        return self.repository.list_logs(operation_id)

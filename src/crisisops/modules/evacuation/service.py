@@ -8,6 +8,7 @@ from crisisops.modules.evacuation.exceptions import (
     AlertaAllClearOrdenActiva,
     AlertaNoEncontrada,
     GrupoANoDisponible,
+    EmergenciaNoCompatible,
     OcupacionInconsistente,
     OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEditable,
@@ -16,8 +17,15 @@ from crisisops.modules.evacuation.exceptions import (
     RefugioNoEncontrado,
     RefugioNoHabilitado,
     RefugioSinCupos,
+    RolNoAutorizado,
     SalidaYaRegistrada,
     ZonaNoAfectada,
+    TransicionNoPermitida,
+)
+from crisisops.modules.evacuation.integrations import (
+    ESTADOS_EMERGENCIA_COMPATIBLES,
+    ROLES_GESTION_ORDENES,
+    CurrentUser,
 )
 from crisisops.modules.evacuation.models import (
     AdmissionStatus,
@@ -37,6 +45,7 @@ from crisisops.modules.evacuation.repository import (
     EstadoRefugioRepository,
     EvacuationZoneRepository,
     InstruccionesRepository,
+    OrdenEvacuacionRepository,
     ReasignacionRepository,
     SalidaRepository,
     SituacionRepository,
@@ -532,3 +541,57 @@ class ReasignacionService:
             estado_origen=ShelterStatus(origen.status),
             estado_destino=ShelterStatus(destino.status),
         )
+
+
+# Estados desde los que se puede llegar a cada estado destino.
+ORIGENES_PERMITIDOS = {
+    EvacuationStatus.ISSUED: {EvacuationStatus.DRAFT},
+    EvacuationStatus.ACTIVE: {EvacuationStatus.ISSUED},
+    EvacuationStatus.LIFTED: {EvacuationStatus.ACTIVE},
+    EvacuationStatus.CANCELLED: {EvacuationStatus.DRAFT, EvacuationStatus.ISSUED},
+}
+
+
+class OrdenEvacuacionService:
+    def __init__(
+        self,
+        repository: OrdenEvacuacionRepository,
+        obtener_estado_emergencia: Callable[[int], str | None],
+    ) -> None:
+        self.repository = repository
+        self.obtener_estado_emergencia = obtener_estado_emergencia
+
+    def crear(self, emergency_id: int, actor: CurrentUser) -> EvacuationOrder:
+        self._exigir_rol(actor)
+
+        estado = self.obtener_estado_emergencia(emergency_id)
+        if estado not in ESTADOS_EMERGENCIA_COMPATIBLES:
+            raise EmergenciaNoCompatible(emergency_id, estado)
+
+        orden = self.repository.agregar(
+            EvacuationOrder(
+                emergency_id=str(emergency_id), status=EvacuationStatus.DRAFT.value
+            )
+        )
+        self.repository.confirmar()
+        return orden
+
+    def cambiar_estado(
+        self, orden_id: int, destino: EvacuationStatus, actor: CurrentUser
+    ) -> EvacuationOrder:
+        self._exigir_rol(actor)
+
+        orden = self.repository.get_orden_para_actualizar(orden_id)
+        if orden is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        if orden.status not in ORIGENES_PERMITIDOS[destino]:
+            raise TransicionNoPermitida(orden_id, orden.status, destino.value)
+
+        orden.status = destino.value
+        self.repository.confirmar()
+        return orden
+
+    @staticmethod
+    def _exigir_rol(actor: CurrentUser) -> None:
+        if actor.role not in ROLES_GESTION_ORDENES:
+            raise RolNoAutorizado(actor.role.value)

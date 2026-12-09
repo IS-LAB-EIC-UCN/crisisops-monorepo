@@ -38,7 +38,7 @@ class EvacuationOrder(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     emergency_id: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default=EvacuationStatus.ACTIVE.value
+        String(30), nullable=False, default=EvacuationStatus.DRAFT.value
     )
     people_in_motion: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     updated_at: Mapped[datetime] = mapped_column(

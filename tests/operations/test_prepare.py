@@ -23,6 +23,7 @@ def crear_repositorio(activas: int) -> tuple[Mock, SimpleNamespace]:
     """Misión PLANNED con 1 VEHICULO y 1 DRIVER; cada requisito tiene `activas` asignaciones."""
     mission = SimpleNamespace(
         id=7,
+        operation_id=3,
         status=MissionStatus.PLANNED,
         resource_requirements=[SimpleNamespace(id=1, resource_type="VEHICULO", quantity=1)],
         personnel_requirements=[SimpleNamespace(id=2, profile="DRIVER", quantity=1)],
@@ -94,6 +95,9 @@ def test_preparar_mision_cubierta_la_deja_ready_y_confirma() -> None:
     result = service.prepare(7)
 
     assert result.status == MissionStatus.READY
+    repository.add_log.assert_called_once_with(
+        3, "MISSION_READY", mission_id=7, previous_status="PLANNED", new_status="READY"
+    )
     repository.commit.assert_called_once()
 
 
@@ -105,6 +109,7 @@ def test_preparar_mision_sin_cubrir_la_deja_planned_y_no_confirma() -> None:
         service.prepare(7)
 
     assert mission.status == MissionStatus.PLANNED
+    repository.add_log.assert_not_called()
     repository.commit.assert_not_called()
 
 
@@ -123,3 +128,4 @@ def test_agregar_requisito_a_mision_ready_es_rechazado_sin_guardar() -> None:
         service.add_requirement(7, data)
 
     repository.add_resource_requirement.assert_not_called()
+    repository.add_log.assert_not_called()

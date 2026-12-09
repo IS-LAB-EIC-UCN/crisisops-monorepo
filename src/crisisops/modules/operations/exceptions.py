@@ -77,3 +77,45 @@ class MissionRequirementsNotCovered(DomainError):
     """La misión no tiene todos sus requisitos cubiertos."""
 
     status_code = 409
+
+
+class ConfirmationRejected(DomainError):
+    """Grupo B o C rechazó confirmar una asignación al despachar."""
+
+    status_code = 409
+
+
+class ConfirmationUnavailable(DomainError):
+    """Grupo B o C no respondió durante el despacho."""
+
+    status_code = 503
+
+
+class ReleaseUnavailable(DomainError):
+    """Grupo B o C no respondió al liberar las asignaciones de la misión."""
+
+    status_code = 503
+
+
+class CancellationReasonRequired(DomainError):
+    """Cancelar una misión DISPATCHED o IN_PROGRESS exige un motivo."""
+
+    status_code = 422
+
+
+class AssignmentNotFound(DomainError):
+    """La asignación no existe o pertenece a otra misión."""
+
+    status_code = 404
+
+
+class AssignmentAlreadyReleased(DomainError):
+    """La asignación ya había sido liberada."""
+
+    status_code = 409
+
+
+class AvailabilityUnavailable(DomainError):
+    """Grupo B o C no respondió al consultar la disponibilidad de una misión."""
+
+    status_code = 503
