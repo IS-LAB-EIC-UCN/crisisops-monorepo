@@ -71,3 +71,9 @@ class ReservationServiceUnavailable(DomainError):
     """Grupo B o C no respondió durante la reserva."""
 
     status_code = 503
+
+
+class MissionRequirementsNotCovered(DomainError):
+    """La misión no tiene todos sus requisitos cubiertos."""
+
+    status_code = 409
