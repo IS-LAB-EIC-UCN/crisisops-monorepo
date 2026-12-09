@@ -19,10 +19,17 @@
 .audit-item::before{content:"";position:absolute;left:-6px;top:5px;width:10px;height:10px;border-radius:50%;background:#087e79}
 .audit-item.rejected::before{background:#b33636}
 .audit-item.updated::before{background:#936600}
+.audit-item.validated::before{background:#147c58}
 .audit-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
 .audit-meta{color:#64748b;font-size:12px}
 .audit-change{margin:4px 0 0;color:#334155;overflow-wrap:anywhere}
 .audit-reason{margin:4px 0 0;color:#475569;font-style:italic}
+.history-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;align-items:end;margin:0 0 14px}
+.history-actions{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 16px}
+.history-step{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border-radius:999px;background:#e6f4f3;color:#087e79;font-size:11px;font-weight:800}
+.history-badges{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0 4px}
+.history-badge-group{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#64748b}
+.history-initial{font-size:11px;font-weight:700;color:#087f7c;text-transform:uppercase;letter-spacing:.4px;margin-right:4px}
 </style></head><body>
 <header class="top"><div class="brand">Crisis<span>Ops</span></div><small>Grupo A · Emergencias y evaluación</small></header>
 <main class="shell"><div class="eyebrow">Panel de gestión · Sprint 1</div><h1 class="heading">Registro de emergencias</h1><p class="intro">Registra una emergencia con datos mínimos en estado <b>REPORTED</b>. Después completa sus antecedentes y valida el reporte.</p>
@@ -45,7 +52,7 @@
 <div class="notice" id="message" role="status" aria-live="polite">Completa los datos mínimos y registra la emergencia.</div>
 <div class="field" style="margin-top:14px"><label for="reject_reason">Motivo del rechazo</label><input id="reject_reason" placeholder="Obligatorio solo al rechazar"></div>
 <div class="actions"><button type="button" class="primary" id="validate">Validar reporte</button><button type="button" id="reject">Rechazar reporte</button><button type="button" id="check">Revisar campos</button></div>
-<div class="history"><strong>Historias del Sprint 1</strong><p>HU-04 · Registro inicial (REPORTED)</p><p>HU-05 · Detección de datos faltantes</p><p>HU-01 · Validación (VALIDATED)</p></div>
+<div class="history"><strong>Historias cubiertas</strong><p>HU-04 · Registro inicial (REPORTED)</p><p>HU-05 · Detección de datos faltantes</p><p>HU-01 · Validación (VALIDATED)</p><p>HU-02 · Consulta de estado y severidad</p><p>HU-03 · Trazabilidad de modificaciones</p><p>HU-06 · Historial de evolución y filtros</p></div>
 </aside></div>
 <section class="panel" id="queryPanel" style="margin-top:20px">
 <h2>
@@ -85,6 +92,66 @@
     Ingresa el id de una emergencia para consultar su estado y severidad.
 </div>
 </section>
+<section class="panel" id="historyPanel" style="margin-top:20px">
+<h2>Historial de evolución de emergencias (HU-06)</h2>
+<p class="muted">Consulta en orden cronológico la evolución del estado, la severidad y los cambios registrados sin sobrescribir los valores iniciales. Puedes filtrar por tipo de evento y rango de fechas.</p>
+<form id="historyForm" novalidate>
+    <div class="history-filters">
+        <div class="field">
+            <label for="history_id">Id de la emergencia</label>
+            <input id="history_id" type="number" min="1" placeholder="Ej.: 1" aria-label="Id de la emergencia para historial">
+        </div>
+        <div class="field">
+            <label for="history_action">Tipo de evento</label>
+            <select id="history_action">
+                <option value="">Todos los eventos</option>
+                <option value="CREATED">Creada (CREATED)</option>
+                <option value="UPDATED">Modificada (UPDATED)</option>
+                <option value="VALIDATED">Validada (VALIDATED)</option>
+                <option value="REJECTED">Rechazada (REJECTED)</option>
+            </select>
+        </div>
+        <div class="field">
+            <label for="history_date_from">Desde (fecha y hora local)</label>
+            <input id="history_date_from" type="datetime-local" step="1">
+        </div>
+        <div class="field">
+            <label for="history_date_to">Hasta (fecha y hora local)</label>
+            <input id="history_date_to" type="datetime-local" step="1">
+        </div>
+    </div>
+    <div class="history-actions">
+        <button class="primary" type="submit" id="historyBtn">Consultar historial</button>
+        <button type="button" id="historyClearBtn">Limpiar filtros</button>
+    </div>
+</form>
+<div class="summary" id="historySummary" hidden>
+    <div class="summary-row">
+        <span>Eventos encontrados</span>
+        <strong id="h_count">0</strong>
+    </div>
+    <div class="summary-row">
+        <span>Evolución de estado</span>
+        <strong id="h_status_chain">—</strong>
+    </div>
+    <div class="summary-row">
+        <span>Evolución de severidad</span>
+        <strong id="h_severity_chain">—</strong>
+    </div>
+    <div class="summary-row">
+        <span>Filtros aplicados</span>
+        <strong id="h_filters">Sin filtros</strong>
+    </div>
+</div>
+<div class="audit" id="historyBox" hidden>
+    <h3>Línea de tiempo de evolución</h3>
+    <p class="muted" id="historyEmpty" hidden>No hay eventos en el historial para los criterios seleccionados.</p>
+    <ol class="audit-list" id="historyList"></ol>
+</div>
+<div class="notice" id="historyMessage" role="status" aria-live="polite">
+    Ingresa el id de una emergencia para consultar su historial de evolución.
+</div>
+</section>
 <p class="foot">CrisisOps · Prototipo local </p></main>
 
 <script>
@@ -103,7 +170,20 @@ const ACTION_LABEL={CREATED:'Creada',UPDATED:'Modificada',VALIDATED:'Validada',R
 const ROLE_LABEL={OPERATOR:'Operador',COORDINATOR:'Coordinador',SUPERVISOR:'Supervisor'};
 const FIELD_LABEL={type:'Tipo',type_detail:'Especificación',title:'Título',description:'Descripción',
     severity:'Severidad',location_description:'Ubicación',date_time:'Fecha y hora'};
+const TYPE_LABEL={FIRE:'Incendio (FIRE)',FLOOD:'Inundación (FLOOD)',EARTHQUAKE:'Sismo (EARTHQUAKE)',
+    LANDSLIDE:'Deslizamiento (LANDSLIDE)',MAJOR_ACCIDENT:'Accidente grave (MAJOR_ACCIDENT)',
+    HAZMAT:'Materiales peligrosos (HAZMAT)',OTHER:'Otro (OTHER)'};
 const shown=v=>v===null||v===undefined||v===''?'(vacío)':String(v);
+function formatFieldValue(field,val){
+    if(val===null||val===undefined||val==='')return '(vacío)';
+    if(field==='severity')return SEVERITY_LABEL[val]||String(val);
+    if(field==='type')return TYPE_LABEL[val]||String(val);
+    if(field==='date_time'){
+        const parsed=new Date(val);
+        if(!Number.isNaN(parsed.getTime()))return parsed.toLocaleString('es-CL');
+    }
+    return String(val);
+}
 function queryNotify(message, kind='')
 {el('queryMessage').textContent=message,el('queryMessage').className='notice '+kind}
 async function fetchEmergency(id){
@@ -162,6 +242,7 @@ async function queryEmergency(id){
         queryNotify('Datos actualizados desde el backend.','success');
         try{renderAudit(await fetchAudit(id))}
         catch(error){queryNotify('Datos actualizados, pero no se pudo cargar la trazabilidad. '+error.message,'error')}
+        syncHistory(id);
     }
     catch(error){el('queryResult').hidden=true;queryNotify(error.message,'error')}
     finally{el('queryBtn').disabled=false}
@@ -171,6 +252,173 @@ el('queryForm').onsubmit=event=>{
     const id=Number(el('query_id').value);
     if(!Number.isInteger(id)||id<1){el('queryResult').hidden=true;queryNotify('Ingresa un id numérico válido (1 o mayor).', 'error');return}
     queryEmergency(id);
+};
+
+let lastHistoryId=null;
+function historyNotify(message,kind=''){
+    el('historyMessage').textContent=message;
+    el('historyMessage').className='notice '+kind;
+}
+function toUtcIso(localValue){
+    if(!localValue)return '';
+    const parsed=new Date(localValue);
+    if(Number.isNaN(parsed.getTime()))return localValue;
+    return parsed.toISOString();
+}
+function readHistoryFilters(){
+    const action=el('history_action').value;
+    const rawFrom=el('history_date_from').value;
+    const rawTo=el('history_date_to').value;
+    return {
+        action,
+        rawFrom,
+        rawTo,
+        date_from:toUtcIso(rawFrom),
+        date_to:toUtcIso(rawTo),
+    };
+}
+function summarizeChain(values){
+    const chain=[];
+    for(const item of values){
+        if(!chain.length||chain[chain.length-1]!==item)chain.push(item);
+    }
+    return chain.length?chain.join(' → '):'—';
+}
+function describeHistoryFilters(filters){
+    const parts=[];
+    if(filters.action)parts.push(`Evento: ${ACTION_LABEL[filters.action]||filters.action}`);
+    if(filters.rawFrom)parts.push(`Desde: ${new Date(filters.rawFrom).toLocaleString('es-CL')}`);
+    if(filters.rawTo)parts.push(`Hasta: ${new Date(filters.rawTo).toLocaleString('es-CL')}`);
+    return parts.length?parts.join(' · '):'Sin filtros';
+}
+async function fetchHistory(id,filters={}){
+    const params=new URLSearchParams();
+    if(filters.action)params.set('action',filters.action);
+    if(filters.date_from)params.set('date_from',filters.date_from);
+    if(filters.date_to)params.set('date_to',filters.date_to);
+    const qs=params.toString();
+    let response;
+    try{response=await fetch(`${EMERGENCIES_URL}/${id}/history${qs?'?'+qs:''}`)}
+    catch{throw new Error('No se pudo conectar con el servidor. Verifica que esté en ejecución y permita conexiones desde esta página.')}
+    let data=null;
+    try{data=await response.json()}catch{}
+    if(response.status===404)throw new Error((data&&data.message)||`No existe una emergencia con id ${id}.`);
+    if(!response.ok)throw new Error(errorText(response.status,data));
+    return data;
+}
+function historyLine(entry,index){
+    const li=document.createElement('li');
+    li.className='audit-item '+entry.action.toLowerCase();
+    const head=document.createElement('div');head.className='audit-head';
+    const step=document.createElement('span');step.className='history-step';
+    step.textContent=`#${index+1}`;
+    const title=document.createElement('strong');
+    title.textContent=ACTION_LABEL[entry.action]||entry.action;
+    const meta=document.createElement('span');meta.className='audit-meta';
+    meta.textContent=`${entry.actor} (${ROLE_LABEL[entry.actor_role]||entry.actor_role}) · ${new Date(entry.occurred_at).toLocaleString('es-CL')}`;
+    head.append(step,title,meta);
+    li.append(head);
+
+    const badges=document.createElement('div');badges.className='history-badges';
+    const statusWrap=document.createElement('span');statusWrap.className='history-badge-group';
+    const statusLabel=document.createElement('span');statusLabel.textContent='Estado:';
+    const statusPill=document.createElement('span');
+    statusPill.className='pill '+(entry.status_after?(STATUS_KIND[entry.status_after]||''):'none');
+    statusPill.textContent=entry.status_after?(STATUS_LABEL[entry.status_after]||entry.status_after):'Sin estado';
+    statusWrap.append(statusLabel,statusPill);
+
+    const sevWrap=document.createElement('span');sevWrap.className='history-badge-group';
+    const sevLabel=document.createElement('span');sevLabel.textContent='Severidad:';
+    const sevPill=document.createElement('span');
+    sevPill.className='pill '+(entry.severity_after?'sev-'+entry.severity_after.toLowerCase():'none');
+    sevPill.textContent=entry.severity_after?(SEVERITY_LABEL[entry.severity_after]||entry.severity_after):'Sin asignar';
+    sevWrap.append(sevLabel,sevPill);
+
+    badges.append(statusWrap,sevWrap);
+    li.append(badges);
+
+    const line=(text,cls)=>{const p=document.createElement('p');p.className=cls;p.textContent=text;li.append(p)};
+    if(entry.previous_status&&entry.status_after&&entry.previous_status!==entry.status_after){
+        line(`Transición de estado: ${STATUS_LABEL[entry.previous_status]||entry.previous_status} → ${STATUS_LABEL[entry.status_after]||entry.status_after}`,'audit-change');
+    }
+    if(entry.changes){
+        for(const [field,c] of Object.entries(entry.changes)){
+            if(entry.action==='CREATED'&&c.before===null){
+                const p=document.createElement('p');p.className='audit-change';
+                const tag=document.createElement('span');tag.className='history-initial';tag.textContent='Inicial';
+                p.append(tag,document.createTextNode(`${FIELD_LABEL[field]||field}: ${formatFieldValue(field,c.after)}`));
+                li.append(p);
+            }else{
+                line(`${FIELD_LABEL[field]||field}: ${formatFieldValue(field,c.before)} → ${formatFieldValue(field,c.after)}`,'audit-change');
+            }
+        }
+    }
+    if(entry.reason)line('Motivo: '+entry.reason,'audit-reason');
+    return li;
+}
+function renderHistory(entries,filters){
+    el('h_count').textContent=`${entries.length} ${entries.length===1?'evento':'eventos'}`;
+    el('h_status_chain').textContent=summarizeChain(entries.map(e=>e.status_after||'Sin estado'));
+    el('h_severity_chain').textContent=summarizeChain(entries.map(e=>e.severity_after||'Sin asignar'));
+    el('h_filters').textContent=describeHistoryFilters(filters);
+    el('historySummary').hidden=false;
+    el('historyList').replaceChildren(...entries.map(historyLine));
+    el('historyEmpty').hidden=entries.length>0;
+    el('historyBox').hidden=false;
+}
+async function queryHistory(id){
+    const filters=readHistoryFilters();
+    el('historyBtn').disabled=true;
+    try{
+        const entries=await fetchHistory(id,filters);
+        lastHistoryId=id;
+        renderHistory(entries,filters);
+        historyNotify(
+            entries.length
+                ?'Historial de evolución cargado en orden cronológico.'
+                :'Consulta completada: no hay eventos que coincidan con los filtros aplicados.',
+            entries.length?'success':''
+        );
+    }
+    catch(error){
+        el('historySummary').hidden=true;
+        el('historyBox').hidden=true;
+        historyNotify(error.message,'error');
+    }
+    finally{el('historyBtn').disabled=false}
+}
+function syncHistory(id){
+    if(lastHistoryId!==id){
+        el('history_action').value='';
+        el('history_date_from').value='';
+        el('history_date_to').value='';
+    }
+    el('history_id').value=id;
+    queryHistory(id);
+}
+el('historyForm').onsubmit=event=>{
+    event.preventDefault();
+    const id=Number(el('history_id').value);
+    if(!Number.isInteger(id)||id<1){
+        el('historySummary').hidden=true;
+        el('historyBox').hidden=true;
+        historyNotify('Ingresa un id numérico válido (1 o mayor).','error');
+        return;
+    }
+    queryHistory(id);
+};
+el('historyClearBtn').onclick=()=>{
+    el('history_action').value='';
+    el('history_date_from').value='';
+    el('history_date_to').value='';
+    const id=Number(el('history_id').value);
+    if(Number.isInteger(id)&&id>=1){
+        queryHistory(id);
+    }else{
+        el('historySummary').hidden=true;
+        el('historyBox').hidden=true;
+        historyNotify('Filtros limpiados. Ingresa el id de una emergencia para consultar su historial.');
+    }
 };
 
 const FIELDS=['type','type_detail','title','description','severity','location_description','reported_by'];
