@@ -69,7 +69,7 @@ class PersonnelRepository:
         self.db.refresh(responder_skill)
         return responder_skill
 
-    def add_certification(self, certification: Certification) -> Certification:
+    def save_certification(self, certification: Certification) -> Certification:
         self.db.add(certification)
         self.db.commit()
         self.db.refresh(certification)
@@ -153,3 +153,12 @@ class PersonnelRepository:
             ~has_active_assignment,
         )
         return list(self.db.scalars(stmt).all())
+
+    def get_certification(
+        self, responder_id: int, certification_id: int
+    ) -> Certification | None:
+        stmt = select(Certification).where(
+            Certification.id == certification_id,
+            Certification.responder_id == responder_id,
+        )
+        return self.db.scalars(stmt).first()
