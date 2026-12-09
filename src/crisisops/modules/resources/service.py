@@ -5,13 +5,13 @@ from functools import partial
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
-from crisisops.modules.resources.integrations import validar_certificacion_en_grupo_c
 from crisisops.modules.resources.exceptions import (
     EstadoInicialInvalido,
     PatenteDuplicada,
     RecursoNoEncontrado,
     TransicionNoPermitida,
 )
+from crisisops.modules.resources.integrations import validar_certificacion_en_grupo_c
 from crisisops.modules.resources.models import Resource, Vehiculo, implementos
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import (
