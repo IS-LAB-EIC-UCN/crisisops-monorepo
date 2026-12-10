@@ -7,6 +7,7 @@ from sqlalchemy.pool import StaticPool
 from crisisops.core.database import Base, get_db
 from crisisops.main import app
 from crisisops.modules.evacuation.models import (
+    AuditLog,
     EvacuationOrder,
     NotificationAttempt,
     PeopleMovement,
@@ -15,6 +16,7 @@ from crisisops.modules.evacuation.models import (
 )
 
 TABLAS_EVACUACION = [
+    AuditLog.__table__,
     EvacuationOrder.__table__,
     Shelter.__table__,
     PeopleMovement.__table__,

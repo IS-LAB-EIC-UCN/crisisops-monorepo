@@ -262,3 +262,31 @@ class RequisitosMisionTraducidos(BaseModel):
     competencias_requeridas: list[str]
     perfiles_requeridos: list[RequisitoPerfilMision]
     dotacion_minima: int
+
+
+class IndisponibilidadCrear(BaseModel):
+    inicio: datetime = Field(..., description="Inicio del periodo de indisponibilidad")
+    fin: datetime = Field(..., description="Fin del periodo de indisponibilidad (excluido)")
+    motivo: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description="LICENCIA_MEDICA, DESCANSO o EMERGENCIA_PERSONAL",
+    )
+    notas: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def validar_rango(self) -> "IndisponibilidadCrear":
+        if _to_utc(self.fin) <= _to_utc(self.inicio):
+            raise ValueError("La fecha de fin debe ser posterior a la fecha de inicio.")
+        return self
+
+
+class IndisponibilidadExcepcional(BaseModel):
+    id: int
+    brigadista_id: int
+    inicio: datetime
+    fin: datetime
+    motivo: str
+    notas: str | None = None
+
