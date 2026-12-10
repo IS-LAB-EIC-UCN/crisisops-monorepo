@@ -39,6 +39,24 @@ class ResourcesRepository:
             for recurso, vehiculo, implemento in self.db.execute(query).all()
         ]
 
+    def obtener_por_estado(
+        self,
+        estado: str | None = None,
+    ) -> list[tuple[Resource, Vehiculo | None, implementos | None]]:
+        query = (
+            select(Resource, Vehiculo, implementos)
+            .outerjoin(Vehiculo, Resource.id == Vehiculo.id_recursos)
+            .outerjoin(implementos, Resource.id == implementos.id_recursos)
+        )
+
+        if estado is not None:
+            query = query.where(Resource.estado_recurso == estado)
+
+        return [
+            (recurso, vehiculo, implemento)
+            for recurso, vehiculo, implemento in self.db.execute(query).all()
+        ]
+
     def obtener_todos(self, tipo: str | None = None) -> list[Any]:
         query = select(Resource)
 
