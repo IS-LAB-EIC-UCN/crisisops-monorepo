@@ -15,6 +15,7 @@ from crisisops.modules.emergencies.exceptions import DomainError, EmergencyValid
 from crisisops.modules.emergencies.schemas import (
     AuditLogRead,
     EmergencyCreate,
+    EmergencyOverview,
     EmergencyRead,
     EmergencyUpdate,
     HistoryEntry,
@@ -210,3 +211,32 @@ def get_emergency_history(
 ) -> list[HistoryEntry]:
     return EmergenciesService(db).get_history(emergency_id, action, date_from,
     date_to)
+
+
+@router.get(
+    "/{emergency_id}/overview",
+    response_model=EmergencyOverview,
+    status_code=status.HTTP_200_OK,
+    summary="Consultar antecedentes actuales e históricos de una emergencia",
+    description=(
+        "Devuelve en una sola consulta los datos actuales de la emergencia, "
+        "la comparación entre sus valores iniciales y vigentes, y el historial "
+        "cronológico sin perder registros previos. Permite filtrar el historial "
+        "por tipo de evento (action) y rango de fechas (date_from, date_to)."
+    ),
+)
+def get_emergency_overview(
+    emergency_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    action: AuditAction | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+) -> EmergencyOverview:
+    return EmergenciesService(db).get_overview(
+        emergency_id,
+        user,
+        action,
+        date_from,
+        date_to,
+    )
