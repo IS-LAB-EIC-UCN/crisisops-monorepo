@@ -15,6 +15,7 @@ from crisisops.modules.resources.schemas import (
     LiberacionIn,
     RecursoIn,
     ResourceDetailOut,
+    ResourceStatus,
     ResourceType,
     ValidacionCertificacionIn,
     ValidacionCertificacionOut,
@@ -46,6 +47,23 @@ def _error_http(error: DomainError) -> HTTPException:
 def module_health() -> dict[str, str]:
     """Endpoint mínimo para verificar que el módulo quedó integrado."""
     return {"status": "ok", "module": "resources"}
+
+
+# GET /resources
+@router.get(
+    "",
+    response_model=list[ResourceDetailOut],
+    status_code=status.HTTP_200_OK,
+    summary="Listar recursos registrados, con filtro opcional por estado",
+)
+def get_recursos(
+    service: ServiceDEP,
+    estado: Annotated[
+        ResourceStatus | None,
+        Query(description="Filtrar por estado del recurso (ej. DEPLOYED, DISPONIBLE)"),
+    ] = None,
+) -> list[ResourceDetailOut]:
+    return service.listar_recursos(estado=estado)
 
 
 # GET /resources/disponibles
