@@ -14,6 +14,8 @@ from crisisops.modules.resources.schemas import (
     ImplementoOut,
     LiberacionIn,
     RecursoIn,
+    ReservaRecursoIn,
+    ReservaRecursoOut,
     ResourceDetailOut,
     ResourceStatus,
     ResourceType,
@@ -154,6 +156,25 @@ def validar_certificacion(
         return service.validar_certificacion_operador(datos)
     except DomainError as error:
         raise _error_http(error) from error
+
+
+# POST /resources/{id}/reservar
+@router.post(
+    "/{id}/reservar",
+    response_model=ReservaRecursoOut,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está disponible o ya fue reservado"},
+    },
+    summary="Reservar un recurso disponible de forma exclusiva",
+)
+def reservar_recurso(
+    id: int,
+    service: ServiceDEP,
+    datos: ReservaRecursoIn | None = None,
+) -> ReservaRecursoOut:
+    return service.reservar_recurso(id_recurso=id)
 
 
 # POST /resources/{id}/desplegar
