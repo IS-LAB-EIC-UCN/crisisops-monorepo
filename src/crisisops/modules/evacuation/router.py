@@ -448,6 +448,66 @@ def cancelar_orden(
     return _cambiar_estado_orden(service, orden_id, EvacuationStatus.CANCELLED, actor)
 
 
+def get_mision_evacuacion_service(
+    db: Annotated[Session, Depends(get_db)],
+) -> MisionEvacuacionService:
+    return MisionEvacuacionService(
+        OrdenEvacuacionRepository(db),
+        partial(obtener_emergencia_de_operacion, db),
+        partial(crear_mision_evacuacion, db),
+    )
+
+
+@router.post(
+    "/evacuations/{orden_id}/mission",
+    response_model=MisionEvacuacionOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Solicitar una misión de evacuación al módulo de Operaciones (HU-08)",
+    responses={
+        403: {"description": "Rol no autorizado"},
+        404: {"description": "Orden de evacuación u operación no encontrada"},
+        409: {
+            "description": (
+                "La orden no está ACTIVE, ya tiene una misión o la operación "
+                "pertenece a otra emergencia"
+            )
+        },
+        503: {"description": "El módulo de Operaciones no está disponible"},
+    },
+)
+def solicitar_mision_evacuacion(
+    orden_id: OrdenIdPath,
+    datos: MisionEvacuacionIn,
+    service: Annotated[MisionEvacuacionService, Depends(get_mision_evacuacion_service)],
+    actor: ActorDEP,
+) -> MisionEvacuacionOut:
+    try:
+        return service.solicitar_mision(orden_id, datos.operation_id, datos.priority, actor)
+    except RolNoAutorizado as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except (OrdenEvacuacionNoEncontrada, OperacionNoEncontrada) as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except (OrdenEvacuacionNoActiva, OrdenYaTieneMision, OperacionDeOtraEmergencia) as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except OperacionesNoDisponible as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
+        ) from error
+@router.get(
+    "/audit/{entity_type}/{entity_id}",
+    response_model=list[AuditLogRead],
+    summary="Consultar el historial de auditoría de una entidad",
+)
+def consultar_historial_auditoria(
+    entity_type: Annotated[str, Path(min_length=1, max_length=50, pattern=r"^[a-z][a-z0-9_]*$")],
+    entity_id: Annotated[str, Path(min_length=1, max_length=100)],
+    service: AuditServiceDEP,
+) -> list[AuditLogRead]:
+    return [
+        AuditLogRead.model_validate(entry) for entry in service.get_history(entity_type, entity_id)
+    ]
+
+
 def get_evacuee_service(db: Annotated[Session, Depends(get_db)]) -> EvacueeService:
     return EvacueeService(EvacueeRepository(db))
 
@@ -518,61 +578,3 @@ def asignar_evacuado_a_grupo(
     except EvacueeAlreadyAssigned as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
     return EvacueeOut.model_validate(evacuado)
-def get_mision_evacuacion_service(
-    db: Annotated[Session, Depends(get_db)],
-) -> MisionEvacuacionService:
-    return MisionEvacuacionService(
-        OrdenEvacuacionRepository(db),
-        partial(obtener_emergencia_de_operacion, db),
-        partial(crear_mision_evacuacion, db),
-    )
-
-
-@router.post(
-    "/evacuations/{orden_id}/mission",
-    response_model=MisionEvacuacionOut,
-    status_code=status.HTTP_201_CREATED,
-    summary="Solicitar una misión de evacuación al módulo de Operaciones (HU-08)",
-    responses={
-        403: {"description": "Rol no autorizado"},
-        404: {"description": "Orden de evacuación u operación no encontrada"},
-        409: {
-            "description": (
-                "La orden no está ACTIVE, ya tiene una misión o la operación "
-                "pertenece a otra emergencia"
-            )
-        },
-        503: {"description": "El módulo de Operaciones no está disponible"},
-    },
-)
-def solicitar_mision_evacuacion(
-    orden_id: OrdenIdPath,
-    datos: MisionEvacuacionIn,
-    service: Annotated[MisionEvacuacionService, Depends(get_mision_evacuacion_service)],
-    actor: ActorDEP,
-) -> MisionEvacuacionOut:
-    try:
-        return service.solicitar_mision(orden_id, datos.operation_id, datos.priority, actor)
-    except RolNoAutorizado as error:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
-    except (OrdenEvacuacionNoEncontrada, OperacionNoEncontrada) as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
-    except (OrdenEvacuacionNoActiva, OrdenYaTieneMision, OperacionDeOtraEmergencia) as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
-    except OperacionesNoDisponible as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
-        ) from error
-@router.get(
-    "/audit/{entity_type}/{entity_id}",
-    response_model=list[AuditLogRead],
-    summary="Consultar el historial de auditoría de una entidad",
-)
-def consultar_historial_auditoria(
-    entity_type: Annotated[str, Path(min_length=1, max_length=50, pattern=r"^[a-z][a-z0-9_]*$")],
-    entity_id: Annotated[str, Path(min_length=1, max_length=100)],
-    service: AuditServiceDEP,
-) -> list[AuditLogRead]:
-    return [
-        AuditLogRead.model_validate(entry) for entry in service.get_history(entity_type, entity_id)
-    ]
