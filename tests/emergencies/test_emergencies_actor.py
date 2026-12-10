@@ -69,4 +69,11 @@ def test_reads_and_health_do_not_need_the_headers(anonymous_client, client):
 
     assert anonymous_client.get(f"{URL}/health").status_code == 200
     assert anonymous_client.get(f"{URL}/{emergency_id}/fields").status_code == 200
-    assert anonymous_client.get(f"{URL}/{emergency_id}/audit").status_code == 200
+
+def test_audit_is_restricted_by_role(anonymous_client, client, headers_for):
+    emergency_id = client.post(URL, json=REPORT).json()["id"]
+    url = f"{URL}/{emergency_id}/audit"
+
+    assert anonymous_client.get(url, headers=headers_for("OPERATOR")).status_code == 403
+    assert anonymous_client.get(url, headers=headers_for("SUPERVISOR")).status_code == 200
+    assert anonymous_client.get(url).status_code == 422

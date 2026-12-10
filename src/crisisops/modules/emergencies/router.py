@@ -188,8 +188,9 @@ def get_emergency(
 def get_emergency_audit(
     emergency_id: int,
     db: Annotated[Session, Depends(get_db)],
+    user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> list[AuditLogRead]:
-    logs = EmergenciesService(db).get_audit_trail(emergency_id)
+    logs = EmergenciesService(db).get_audit_trail(emergency_id, user)
     return [AuditLogRead.model_validate(log) for log in logs]
 
 @router.get(

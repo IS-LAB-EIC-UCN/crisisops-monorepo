@@ -181,3 +181,9 @@ class FamilyGroupAlreadyExists(DomainError):
 class FamilyGroupNotFound(DomainError):
     def __init__(self, group_id: int) -> None:
         super().__init__(f"El grupo familiar con id {group_id} no existe.")
+class CapacidadInferiorOcupacion(DomainError):
+    def __init__(self, refugio_id: int, capacidad: int, ocupacion: int) -> None:
+        super().__init__(
+            f"No se puede establecer la capacidad del refugio {refugio_id} "
+            f"en {capacidad}: su ocupación actual es {ocupacion}."
+        )

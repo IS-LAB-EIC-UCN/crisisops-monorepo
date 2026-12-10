@@ -274,3 +274,31 @@ class EvacueeFamilyGroupAssign(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     family_group_id: int = Field(gt=0)
+class ShelterCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+    location: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)
+    ]
+    capacity: int = Field(gt=0, description="Capacidad autorizada del refugio.")
+
+
+class ShelterCapacityUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    capacity: int = Field(gt=0, description="Nueva capacidad autorizada.")
+
+
+class ShelterOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    location: str
+    capacity: int
+    current_occupancy: int
+    status: ShelterStatus
+

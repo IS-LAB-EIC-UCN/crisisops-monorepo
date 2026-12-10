@@ -9,6 +9,7 @@ from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     AlertaAllClearOrdenActiva,
     AlertaNoEncontrada,
+    CapacidadInferiorOcupacion,
     EmergenciaNoCompatible,
     EvacueeAlreadyAdmitted,
     EvacueeAlreadyAssigned,
@@ -65,6 +66,7 @@ from crisisops.modules.evacuation.repository import (
     OrdenEvacuacionRepository,
     ReasignacionRepository,
     SalidaRepository,
+    ShelterRepository,
     SituacionRepository,
 )
 from crisisops.modules.evacuation.schemas import (
@@ -79,6 +81,9 @@ from crisisops.modules.evacuation.schemas import (
     ReasignacionOut,
     RefugioDisponibleOut,
     SalidaOut,
+    ShelterCapacityUpdateIn,
+    ShelterCreateIn,
+    ShelterOut,
     SituacionRefugioOut,
 )
 from crisisops.shared.enums import Priority
@@ -889,3 +894,73 @@ class EvacueeService:
         except Exception:
             self.repository.rollback()
             raise
+class ShelterService:
+    """Reglas de negocio para el registro y administración de refugios (HU-09)."""
+
+    def __init__(self, repository: ShelterRepository, auditoria: AuditService) -> None:
+        self.repository = repository
+        self.auditoria = auditoria
+
+    def registrar_refugio(self, datos: ShelterCreateIn) -> ShelterOut:
+        try:
+            refugio = self.repository.crear_refugio(
+                nombre=datos.name,
+                ubicacion=datos.location,
+                capacidad=datos.capacity,
+            )
+            self.auditoria.record_event(
+                entity_type="shelter",
+                entity_id=refugio.id,
+                event_type="SHELTER_CREATED",
+                new_value={
+                    "capacity": refugio.capacity,
+                    "status": refugio.status,
+                },
+            )
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return ShelterOut.model_validate(refugio)
+
+    def actualizar_capacidad(
+        self, refugio_id: int, datos: ShelterCapacityUpdateIn
+    ) -> ShelterOut:
+        try:
+            refugio = self.repository.get_refugio_bloqueado(refugio_id)
+
+            if refugio is None:
+                raise RefugioNoEncontrado(refugio_id)
+
+            if datos.capacity < refugio.current_occupancy:
+                raise CapacidadInferiorOcupacion(
+                    refugio_id=refugio_id,
+                    capacidad=datos.capacity,
+                    ocupacion=refugio.current_occupancy,
+                )
+
+            capacidad_anterior = refugio.capacity
+            estado_anterior = refugio.status
+            refugio.capacity = datos.capacity
+
+            if refugio.current_occupancy >= refugio.capacity:
+                refugio.status = ShelterStatus.FULL.value
+            elif refugio.status == ShelterStatus.FULL.value:
+                refugio.status = ShelterStatus.OPEN.value
+
+            if capacidad_anterior != refugio.capacity:
+                self.auditoria.record_event(
+                    entity_type="shelter",
+                    entity_id=refugio.id,
+                    event_type="CAPACITY_CHANGED",
+                    previous_value=capacidad_anterior,
+                    new_value=refugio.capacity,
+                )
+            _auditar_estado_refugio(self.auditoria, refugio.id, estado_anterior, refugio.status)
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return ShelterOut.model_validate(refugio)
