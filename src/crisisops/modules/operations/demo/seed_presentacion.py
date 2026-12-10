@@ -11,7 +11,7 @@ Crea lo que A, B y C necesitan para recorrer las 10 HU de D en Swagger:
 Se puede correr varias veces: lo que ya existe no se vuelve a crear.
 
 Uso, desde la raíz del repositorio y con DATABASE_URL apuntando a la base de la demo:
-    PYTHONPATH=src .venv/bin/python scripts/seed_presentacion.py
+    PYTHONPATH=src .venv/bin/python -m crisisops.modules.operations.demo.seed_presentacion
 """
 
 from datetime import UTC, date, datetime
