@@ -7,12 +7,16 @@ from fastapi import HTTPException, status
 
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
+    AlertaAllClearOrdenActiva,
+    AlertaNoEncontrada,
     EmergenciaNoCompatible,
+    GrupoANoDisponible,
     OcupacionInconsistente,
     OperacionDeOtraEmergencia,
     OperacionesNoDisponible,
     OperacionNoEncontrada,
     OrdenEvacuacionNoActiva,
+    OrdenEvacuacionNoEditable,
     OrdenEvacuacionNoEncontrada,
     OrdenYaTieneMision,
     ReasignacionMismoRefugio,
@@ -22,6 +26,7 @@ from crisisops.modules.evacuation.exceptions import (
     RolNoAutorizado,
     SalidaYaRegistrada,
     TransicionNoPermitida,
+    ZonaNoAfectada,
 )
 from crisisops.modules.evacuation.integrations import (
     ESTADOS_EMERGENCIA_COMPATIBLES,
@@ -30,6 +35,10 @@ from crisisops.modules.evacuation.integrations import (
 )
 from crisisops.modules.evacuation.models import (
     AdmissionStatus,
+    Alert,
+    AlertAudience,
+    AlertStatus,
+    AlertType,
     AuditLog,
     EvacuationOrder,
     EvacuationStatus,
@@ -39,8 +48,10 @@ from crisisops.modules.evacuation.models import (
 from crisisops.modules.evacuation.notifications import CanalNotificacion
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
+    AlertRepository,
     AuditRepository,
     EstadoRefugioRepository,
+    EvacuationZoneRepository,
     InstruccionesRepository,
     OrdenEvacuacionRepository,
     ReasignacionRepository,
@@ -49,7 +60,9 @@ from crisisops.modules.evacuation.repository import (
 )
 from crisisops.modules.evacuation.schemas import (
     AdmisionOut,
+    AlertOut,
     EstadoRefugioOut,
+    EvacuationOrderDetailOut,
     EvacuationOut,
     InstruccionOut,
     MisionEvacuacionOut,
@@ -62,6 +75,7 @@ from crisisops.modules.evacuation.schemas import (
 from crisisops.shared.enums import Priority
 
 ESTADOS_SIN_INGRESOS = (ShelterStatus.PLANNED.value, ShelterStatus.CLOSED.value)
+ESTADOS_ORDEN_EDITABLE = (EvacuationStatus.DRAFT.value, EvacuationStatus.ISSUED.value)
 
 
 def _json_value(value: Any) -> Any:
@@ -380,6 +394,68 @@ class EstadoRefugioService:
         )
 
 
+class EvacuationZoneService:
+    """HU-05: asociar y consultar zonas evacuadas de una orden."""
+
+    def __init__(
+        self,
+        repository: EvacuationZoneRepository,
+        get_affected_zones: Callable[[str], set[str]] | None = None,
+    ) -> None:
+        self.repository = repository
+        self.get_affected_zones = get_affected_zones
+
+    def asociar_zonas(self, orden_id: int, zonas: list[str]) -> EvacuationOrderDetailOut:
+        """Asocia zonas evacuadas a una orden en estado DRAFT o ISSUED.
+
+        Todas las zonas deben pertenecer a las zonas afectadas de la emergencia según
+        Grupo A; si alguna no pertenece o la orden está cerrada, revierte y responde error.
+        """
+        try:
+            orden = self.repository.get_orden_bloqueada(orden_id)
+            if orden is None:
+                raise OrdenEvacuacionNoEncontrada(orden_id)
+
+            if orden.status not in ESTADOS_ORDEN_EDITABLE:
+                raise OrdenEvacuacionNoEditable(orden_id, orden.status)
+
+            if self.get_affected_zones is None:
+                raise GrupoANoDisponible(
+                    "No hay proveedor configurado para consultar zonas afectadas en Grupo A."
+                )
+
+            try:
+                zonas_afectadas = self.get_affected_zones(orden.emergency_id)
+            except (ConnectionError, TimeoutError) as error:
+                raise GrupoANoDisponible(str(error)) from error
+
+            zonas_no_afectadas = [zona for zona in zonas if zona not in zonas_afectadas]
+            if zonas_no_afectadas:
+                raise ZonaNoAfectada(orden.emergency_id, zonas_no_afectadas)
+
+            existentes = {z.zone_name for z in self.repository.get_zonas_de_orden(orden_id)}
+            nuevas = [zona for zona in zonas if zona not in existentes]
+            if nuevas:
+                self.repository.agregar_zonas(orden_id, nuevas)
+
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        orden_actualizada = self.repository.get_orden_con_zonas(orden_id)
+        if orden_actualizada is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        return EvacuationOrderDetailOut.model_validate(orden_actualizada)
+
+    def obtener_orden(self, orden_id: int) -> EvacuationOrderDetailOut:
+        """Consulta una orden de evacuación con su fase actual y sus zonas asociadas."""
+        orden = self.repository.get_orden_con_zonas(orden_id)
+        if orden is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        return EvacuationOrderDetailOut.model_validate(orden)
+
+
 class InstruccionesService:
     def __init__(self, repository: InstruccionesRepository, canal: CanalNotificacion) -> None:
         self.repository = repository
@@ -424,6 +500,73 @@ class InstruccionesService:
             estado=intento.status,
             fecha=intento.created_at,
         )
+
+
+class SimulatedAlertDispatcher:
+    """Mecanismo de envío simulado separado de la entidad Alert.
+
+    No utiliza servicios reales de mensajería; solo registra el envío en la
+    bandeja interna.
+    """
+
+    channel: str = "INTERNAL_INBOX"
+
+    def dispatch(self, alert: Alert) -> AlertStatus:
+        return AlertStatus.SIMULATED
+
+
+class AlertService:
+    """HU-12: emitir y consultar alertas simuladas en bandeja interna."""
+
+    def __init__(
+        self,
+        repository: AlertRepository,
+        dispatcher: SimulatedAlertDispatcher | None = None,
+    ) -> None:
+        self.repository = repository
+        self.dispatcher = dispatcher or SimulatedAlertDispatcher()
+
+    def emitir_alerta(
+        self,
+        orden_id: int,
+        tipo: AlertType,
+        audiencia: AlertAudience,
+        mensaje: str | None = None,
+    ) -> AlertOut:
+        """Registra una alerta simulada para una orden válida.
+
+        Regla de negocio: si la orden sigue ACTIVE, no permite emitir ALL_CLEAR (409).
+        """
+        try:
+            orden = self.repository.get_orden(orden_id)
+            if orden is None:
+                raise OrdenEvacuacionNoEncontrada(orden_id)
+
+            if tipo == AlertType.ALL_CLEAR and orden.status == EvacuationStatus.ACTIVE.value:
+                raise AlertaAllClearOrdenActiva(orden_id)
+
+            alerta = self.repository.crear_alerta(
+                orden_id=orden_id,
+                tipo=tipo,
+                audiencia=audiencia,
+                estado=AlertStatus.SIMULATED,
+                channel=self.dispatcher.channel,
+                mensaje=mensaje,
+            )
+            alerta.status = self.dispatcher.dispatch(alerta).value
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return AlertOut.model_validate(alerta)
+
+    def obtener_alerta(self, alerta_id: int) -> AlertOut:
+        """Consulta una alerta simulada por su id."""
+        alerta = self.repository.get_alerta(alerta_id)
+        if alerta is None:
+            raise AlertaNoEncontrada(alerta_id)
+        return AlertOut.model_validate(alerta)
 
 
 class ReasignacionService:

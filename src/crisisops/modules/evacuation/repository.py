@@ -2,11 +2,16 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from crisisops.modules.evacuation.models import (
+    Alert,
+    AlertAudience,
+    AlertStatus,
+    AlertType,
     AuditLog,
     EvacuationOrder,
+    EvacuationZone,
     NotificationAttempt,
     PeopleMovement,
     Shelter,
@@ -71,6 +76,7 @@ class SalidaRepository:
         self.db.rollback()
 
 
+
 class AdmisionRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -101,6 +107,7 @@ class AdmisionRepository:
         self.db.rollback()
 
 
+
 class EstadoRefugioRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -116,31 +123,88 @@ class EstadoRefugioRepository:
         self.db.rollback()
 
 
-class InstruccionesRepository:
+
+class EvacuationZoneRepository:
+    """Persistencia para asociar y consultar zonas evacuadas de una orden (HU-05)."""
+
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def get_orden(self, orden_id: int) -> EvacuationOrder | None:
-        return self.db.get(EvacuationOrder, orden_id)
+    def get_orden_bloqueada(self, orden_id: int) -> EvacuationOrder | None:
+        stmt = select(EvacuationOrder).where(EvacuationOrder.id == orden_id).with_for_update()
+        return self.db.scalars(stmt).first()
 
-    def guardar_intento(self, intento: NotificationAttempt) -> NotificationAttempt:
-        self.db.add(intento)
-        self.db.flush()
-        return intento
-
-    def listar_intentos(self, orden_id: int) -> list[NotificationAttempt]:
+    def get_orden_con_zonas(self, orden_id: int) -> EvacuationOrder | None:
         stmt = (
-            select(NotificationAttempt)
-            .where(NotificationAttempt.evacuation_order_id == orden_id)
-            .order_by(NotificationAttempt.created_at.desc(), NotificationAttempt.id.desc())
+            select(EvacuationOrder)
+            .options(selectinload(EvacuationOrder.zones))
+            .where(EvacuationOrder.id == orden_id)
+            .execution_options(populate_existing=True)
+        )
+        return self.db.scalars(stmt).first()
+
+    def get_zonas_de_orden(self, orden_id: int) -> list[EvacuationZone]:
+        stmt = (
+            select(EvacuationZone)
+            .where(EvacuationZone.evacuation_order_id == orden_id)
+            .order_by(EvacuationZone.id)
         )
         return list(self.db.scalars(stmt).all())
+
+    def agregar_zonas(self, orden_id: int, zonas: list[str]) -> list[EvacuationZone]:
+        nuevas = [
+            EvacuationZone(evacuation_order_id=orden_id, zone_name=zona) for zona in zonas
+        ]
+        self.db.add_all(nuevas)
+        self.db.flush()
+        return nuevas
 
     def confirmar(self) -> None:
         self.db.commit()
 
     def deshacer(self) -> None:
         self.db.rollback()
+
+
+class AlertRepository:
+    """Persistencia de alertas simuladas en bandeja interna (HU-12)."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden(self, orden_id: int) -> EvacuationOrder | None:
+        return self.db.get(EvacuationOrder, orden_id)
+
+    def get_alerta(self, alerta_id: int) -> Alert | None:
+        return self.db.get(Alert, alerta_id)
+
+    def crear_alerta(
+        self,
+        orden_id: int,
+        tipo: AlertType,
+        audiencia: AlertAudience,
+        estado: AlertStatus,
+        channel: str,
+        mensaje: str | None,
+    ) -> Alert:
+        alerta = Alert(
+            evacuation_order_id=orden_id,
+            alert_type=tipo.value,
+            audience=audiencia.value,
+            status=estado.value,
+            channel=channel,
+            message=mensaje,
+        )
+        self.db.add(alerta)
+        self.db.flush()
+        return alerta
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
 
 
 class ReasignacionRepository:
@@ -195,6 +259,31 @@ class ReasignacionRepository:
         self.db.rollback()
 
 
+class InstruccionesRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden(self, orden_id: int) -> EvacuationOrder | None:
+        return self.db.get(EvacuationOrder, orden_id)
+
+    def guardar_intento(self, intento: NotificationAttempt) -> NotificationAttempt:
+        self.db.add(intento)
+        self.db.flush()
+        return intento
+
+    def listar_intentos(self, orden_id: int) -> list[NotificationAttempt]:
+        stmt = (
+            select(NotificationAttempt)
+            .where(NotificationAttempt.evacuation_order_id == orden_id)
+            .order_by(NotificationAttempt.created_at.desc(), NotificationAttempt.id.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
 class OrdenEvacuacionRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
