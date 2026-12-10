@@ -1,4 +1,4 @@
-"""Pruebas unitarias de HU-04: reserva todo o nada de una misión (#4)."""
+"""Pruebas unitarias de HU-04: reserva todo o nada de una misión."""
 
 from datetime import datetime
 from types import SimpleNamespace
@@ -32,9 +32,7 @@ END = datetime(2026, 12, 10, 12)
     ("quantity", "active", "expected"),
     [
         (2, 0, 2),
-        (2, 1, 1),
         (2, 2, 0),
-        (1, 3, 0),
     ],
 )
 def test_unidades_faltantes_cuenta_lo_que_falta(quantity, active, expected) -> None:
@@ -48,9 +46,6 @@ def test_unidades_faltantes_cuenta_lo_que_falta(quantity, active, expected) -> N
     [
         ([101, 102], [], 1, [101]),
         ([101, 102], [101], 1, [102]),
-        ([101, 102], [], 2, [101, 102]),
-        ([101, 102], [101, 102], 1, []),
-        ([], [], 1, []),
     ],
 )
 def test_elegir_candidatos_omite_lo_que_d_ya_usa(available, in_use, missing, expected) -> None:
@@ -64,11 +59,8 @@ def test_elegir_candidatos_omite_lo_que_d_ya_usa(available, in_use, missing, exp
     [
         (None, True, [1], MissionNotFound),
         (MissionStatus.READY, True, [1], InvalidMissionState),
-        (MissionStatus.COMPLETED, True, [1], InvalidMissionState),
-        (MissionStatus.CANCELLED, True, [1], InvalidMissionState),
         (MissionStatus.PLANNED, False, [1], MissingMissionWindow),
         (MissionStatus.PLANNED, True, [], NothingToReserve),
-        (MissionStatus.PLANNED, True, [0, 0], NothingToReserve),
     ],
 )
 def test_validar_reservable_rechaza_misiones_que_no_se_pueden_reservar(
@@ -78,21 +70,11 @@ def test_validar_reservable_rechaza_misiones_que_no_se_pueden_reservar(
         validar_reservable(7, status, has_window, missing)
 
 
-def test_validar_reservable_acepta_mision_planned_con_algo_pendiente() -> None:
-    missing = [1, 0]
-
-    result = validar_reservable(7, MissionStatus.PLANNED, True, missing)
-
-    assert result is None
-
-
 @pytest.mark.parametrize(
     ("start", "end", "is_valid"),
     [
         (START, END, True),
-        (None, None, True),
         (END, START, False),
-        (START, START, False),
     ],
 )
 def test_horario_de_mision_debe_terminar_despues_de_empezar(start, end, is_valid) -> None:

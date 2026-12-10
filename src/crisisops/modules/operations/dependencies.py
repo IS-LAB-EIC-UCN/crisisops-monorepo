@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
 from crisisops.modules.operations.integrations import (
+    complete_assignment_in_group_c,
     confirm_assignment_in_group_c,
     create_assignment_in_group_c,
     deploy_resource_in_group_b,
@@ -58,7 +59,7 @@ def get_operations_service(
         partial(get_emergency_status_from_group_a, db),
         repository,
         get_resource_types=get_resource_types_from_group_b,
-        get_personnel_profiles=get_personnel_profiles_from_group_c,
+        get_personnel_profiles=partial(get_personnel_profiles_from_group_c, db),
     )
 
 
@@ -72,7 +73,7 @@ def get_missions_service(
         partial(get_emergency_status_from_group_a, db),
         repository,
         get_resource_types=get_resource_types_from_group_b,
-        get_personnel_profiles=get_personnel_profiles_from_group_c,
+        get_personnel_profiles=partial(get_personnel_profiles_from_group_c, db),
     )
 
 
@@ -84,18 +85,18 @@ def get_reservation_service(
     return ReservationService(
         AssignmentsRepository(db, actor),
         get_available_resources=partial(get_available_resources_from_group_b, db),
-        reserve_resource=reserve_resource_in_group_b,
-        release_resource=release_resource_in_group_b,
+        reserve_resource=partial(reserve_resource_in_group_b, db),
+        release_resource=partial(release_resource_in_group_b, db),
         get_eligible_responders=partial(get_eligible_responders_from_group_c, db),
-        create_assignment=create_assignment_in_group_c,
-        release_assignment=release_assignment_in_group_c,
+        create_assignment=partial(create_assignment_in_group_c, db),
+        release_assignment=partial(release_assignment_in_group_c, db),
     )
 
 
 def get_availability_service(
     db: Annotated[Session, Depends(get_db)],
 ) -> AvailabilityService:
-    """Consulta de disponibilidad (HU-03) con las consultas reales de Grupo B y C."""
+    """Consulta de disponibilidad (HU-03) consultando a Grupo B y C."""
     return AvailabilityService(
         AssignmentsRepository(db),
         get_available_resources=partial(get_available_resources_from_group_b, db),
@@ -117,10 +118,10 @@ def get_dispatch_service(
     return DispatchService(
         AssignmentsRepository(db, actor),
         partial(get_emergency_status_from_group_a, db),
-        deploy_resource_in_group_b,
-        undo_deploy_resource_in_group_b,
-        confirm_assignment_in_group_c,
-        undo_confirm_assignment_in_group_c,
+        partial(deploy_resource_in_group_b, db),
+        partial(undo_deploy_resource_in_group_b, db),
+        partial(confirm_assignment_in_group_c, db),
+        partial(undo_confirm_assignment_in_group_c, db),
     )
 
 
@@ -129,8 +130,9 @@ def get_closure_service(
 ) -> MissionClosureService:
     return MissionClosureService(
         AssignmentsRepository(db, actor),
-        release_resource_in_group_b,
-        release_assignment_in_group_c,
+        partial(release_resource_in_group_b, db),
+        partial(release_assignment_in_group_c, db),
+        partial(complete_assignment_in_group_c, db),
     )
 
 
@@ -141,8 +143,8 @@ def get_readjustment_service(
     """Reajuste de misiones (HU-10)."""
     return MissionReadjustmentService(
         AssignmentsRepository(db, actor),
-        release_resource_in_group_b,
-        release_assignment_in_group_c,
+        partial(release_resource_in_group_b, db),
+        partial(release_assignment_in_group_c, db),
     )
 
 
