@@ -49,6 +49,20 @@ class PersonnelRepository:
         self.db.refresh(assignment)
         return assignment
 
+    def get_assignment(self, assignment_id: int) -> PersonnelAssignment | None:
+        return self.db.get(PersonnelAssignment, assignment_id)
+
+    def change_assignment_status(
+        self, assignment_id: int, status: AssignmentStatus
+    ) -> PersonnelAssignment | None:
+        assignment = self.db.get(PersonnelAssignment, assignment_id)
+        if assignment is None:
+            return None
+        assignment.status = status
+        self.db.commit()
+        self.db.refresh(assignment)
+        return assignment
+
     # ---------- H02 (T2.3) ----------
     def get_active_responders(self):
         return list(self.db.scalars(select(Responder).where(Responder.is_active.is_(True))))
