@@ -12,6 +12,7 @@ from crisisops.modules.resources.schemas import (
     ENTERO_MAXIMO_BD,
     CambioEstadoOut,
     ImplementoOut,
+    LiberacionIn,
     RecursoIn,
     ResourceDetailOut,
     ResourceType,
@@ -139,5 +140,28 @@ def desplegar_recurso(
 ) -> CambioEstadoOut:
     try:
         return service.desplegar(id)
+    except DomainError as error:
+        raise _error_http(error) from error
+
+
+# POST /resources/{id}/liberar
+@router.post(
+    "/{id}/liberar",
+    response_model=CambioEstadoOut,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está reservado ni desplegado"},
+    },
+    summary="Liberar un recurso reservado o desplegado",
+)
+def liberar_recurso(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+    datos: LiberacionIn | None = None,
+) -> CambioEstadoOut:
+    requiere_mantenimiento = datos.requiereMantenimiento if datos else False
+    try:
+        return service.liberar(id, requiere_mantenimiento)
     except DomainError as error:
         raise _error_http(error) from error
