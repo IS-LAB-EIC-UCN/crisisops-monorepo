@@ -69,6 +69,21 @@ def get_recursos_disponibles(
     return service.listar_recursos_disponibles(tipo=tipo, capacidad_min=capacidad)
 
 
+# GET /resources/tipos
+@router.get(
+    "/tipos",
+    response_model=list[ResourceType],
+    status_code=status.HTTP_200_OK,
+    summary="Listar los tipos de recurso registrados en el sistema",
+    description=(
+        "Devuelve la lista sin repetidos de los tipos de recurso (`IMPLEMENTO`, `VEHICULO`) "
+        "que tienen al menos un recurso registrado. Si no hay recursos, retorna una lista vacía."
+    ),
+)
+def get_tipos_recursos(service: ServiceDEP) -> list[ResourceType]:
+    return service.listar_tipos_registrados()
+
+
 # GET /resources/{id}
 @router.get(
     "/{id}",
