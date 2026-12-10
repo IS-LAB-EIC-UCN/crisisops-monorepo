@@ -96,6 +96,9 @@ class ResourcesService:
                 resultado.append(ResourceBaseOut.model_validate(recurso))
         return resultado
 
+    def listar_tipos_registrados(self) -> list[ResourceType]:
+        return [ResourceType(tipo) for tipo in self.repository.obtener_tipos_registrados()]
+
     def obtener_recurso_por_id(self, id_recurso: int) -> ResourceDetailOut:
         recurso = self.repository.obtener_por_id(id_recurso)
         if not recurso:
