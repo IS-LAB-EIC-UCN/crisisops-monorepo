@@ -30,8 +30,6 @@ from crisisops.modules.resources.schemas import (
 )
 
 # Un recurso nuevo no puede entrar ya comprometido con una misión (HU-08 CA-04).
-# MAINTENANCE queda fuera a propósito: el estado de mantenimiento que se usa es
-# "EN MANTENIMIENTO" y el valor duplicado se elimina en HU-10-T05.
 ESTADOS_INICIALES = {
     ResourceStatus.DISPONIBLE,
     ResourceStatus.EN_MANTENIMIENTO,
@@ -56,6 +54,13 @@ TRANSICIONES = {
     ),
     "enviar a mantenimiento": ({ResourceStatus.DISPONIBLE}, ResourceStatus.EN_MANTENIMIENTO),
     "retornar a servicio": ({ResourceStatus.EN_MANTENIMIENTO}, ResourceStatus.DISPONIBLE),
+}
+
+# Acciones que dejan registro en el historial de mantenimiento (HU-10)
+ACCIONES_CON_HISTORIAL = {
+    "liberar a mantenimiento",
+    "enviar a mantenimiento",
+    "retornar a servicio",
 }
 
 
@@ -315,6 +320,12 @@ class ResourcesService:
         accion = "liberar a mantenimiento" if requiere_mantenimiento else "liberar"
         return self._cambiar_estado(id_recurso, accion)
 
+    def enviar_a_mantenimiento(self, id_recurso: int) -> CambioEstadoOut:
+        return self._cambiar_estado(id_recurso, "enviar a mantenimiento")
+
+    def retornar_a_servicio(self, id_recurso: int) -> CambioEstadoOut:
+        return self._cambiar_estado(id_recurso, "retornar a servicio")
+
     def _cambiar_estado(self, id_recurso: int, accion: str) -> CambioEstadoOut:
         recurso = self.repository.obtener_por_id(id_recurso)
         if not recurso:
@@ -323,7 +334,16 @@ class ResourcesService:
         estado_anterior = recurso.estado_recurso
         estado_nuevo = self.validar_transicion(estado_anterior, accion)
 
-        if not self.repository.cambiar_estado(id_recurso, estado_anterior, estado_nuevo.value):
+        if accion in ACCIONES_CON_HISTORIAL:
+            cambio_guardado = self.repository.cambiar_estado(
+                id_recurso, estado_anterior, estado_nuevo.value, descripcion=accion
+            )
+        else:
+            cambio_guardado = self.repository.cambiar_estado(
+                id_recurso, estado_anterior, estado_nuevo.value
+            )
+
+        if not cambio_guardado:
             # Otra petición cambió el estado entre la lectura y la actualización.
             recurso = self.repository.obtener_por_id(id_recurso)
             if not recurso:

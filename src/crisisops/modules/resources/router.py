@@ -219,3 +219,45 @@ def liberar_recurso(
         return service.liberar(id, requiere_mantenimiento)
     except DomainError as error:
         raise _error_http(error) from error
+
+
+# POST /resources/{id}/mantenimiento
+@router.post(
+    "/{id}/mantenimiento",
+    response_model=CambioEstadoOut,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está disponible"},
+    },
+    summary="Enviar un recurso a mantenimiento",
+)
+def enviar_a_mantenimiento(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> CambioEstadoOut:
+    try:
+        return service.enviar_a_mantenimiento(id)
+    except DomainError as error:
+        raise _error_http(error) from error
+
+
+# POST /resources/{id}/retorno-servicio
+@router.post(
+    "/{id}/retorno-servicio",
+    response_model=CambioEstadoOut,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está en mantenimiento"},
+    },
+    summary="Retornar un recurso de mantenimiento a servicio",
+)
+def retornar_a_servicio(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> CambioEstadoOut:
+    try:
+        return service.retornar_a_servicio(id)
+    except DomainError as error:
+        raise _error_http(error) from error
