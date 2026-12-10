@@ -75,6 +75,14 @@ class ResourcesRepository:
     def obtener_vehiculo(self, id_recurso: int) -> Vehiculo | None:
         return self.db.get(Vehiculo, id_recurso)
 
+    def obtener_tipos_registrados(self) -> list[str]:
+        tipos: list[str] = []
+        if self.db.scalar(select(implementos.id_recursos).limit(1)) is not None:
+            tipos.append("IMPLEMENTO")
+        if self.db.scalar(select(Vehiculo.id_recursos).limit(1)) is not None:
+            tipos.append("VEHICULO")
+        return tipos
+
     def existe_patente(self, patente: str) -> bool:
         consulta = select(Vehiculo.id_recursos).where(Vehiculo.patente == patente)
         return self.db.scalar(consulta) is not None
