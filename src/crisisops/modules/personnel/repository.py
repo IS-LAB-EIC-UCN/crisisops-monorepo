@@ -1,16 +1,22 @@
 from datetime import datetime
 
-from sqlalchemy import and_, exists, select
+from sqlalchemy import and_, exists, select, update
 
 from crisisops.modules.personnel.models import (
     AssignmentStatus,
     Certification,
+    MobilizationNotification,
+    MobilizationStatus,
     PersonnelAssignment,
     Responder,
     ResponderSkill,
+    ResponderUnavailability,
     Shift,
     Skill,
 )
+from crisisops.modules.personnel.schemas import RequisitosMisionTraducidos
+
+_REQUISITOS_POR_MISION: dict[int, RequisitosMisionTraducidos] = {}
 
 
 class PersonnelRepository:
@@ -162,3 +168,143 @@ class PersonnelRepository:
             Certification.responder_id == responder_id,
         )
         return self.db.scalars(stmt).first()
+
+    def guardar_requisitos_mision(
+        self, requisitos: RequisitosMisionTraducidos
+    ) -> RequisitosMisionTraducidos:
+        _REQUISITOS_POR_MISION[requisitos.mision_id] = requisitos
+        return requisitos
+
+    def obtener_requisitos_mision(
+        self, mision_id: int
+    ) -> RequisitosMisionTraducidos | None:
+        return _REQUISITOS_POR_MISION.get(mision_id)
+
+    @staticmethod
+    def limpiar_requisitos_mision() -> None:
+        _REQUISITOS_POR_MISION.clear()
+
+    def save_unavailability(
+        self, unavailability: ResponderUnavailability
+    ) -> ResponderUnavailability:
+        self.db.add(unavailability)
+        self.db.commit()
+        self.db.refresh(unavailability)
+        return unavailability
+
+    def get_responder_unavailabilities(self, responder_id: int) -> list[ResponderUnavailability]:
+        stmt = (
+            select(ResponderUnavailability)
+            .where(ResponderUnavailability.responder_id == responder_id)
+            .order_by(ResponderUnavailability.starts_at)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_overlapping_unavailabilities(
+        self, responder_id: int, start_time: datetime, end_time: datetime
+    ) -> list[ResponderUnavailability]:
+        stmt = (
+            select(ResponderUnavailability)
+            .where(
+                ResponderUnavailability.responder_id == responder_id,
+                ResponderUnavailability.starts_at < end_time,
+                ResponderUnavailability.ends_at > start_time,
+            )
+            .order_by(ResponderUnavailability.starts_at)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_unavailable_responder_ids(self, start_time: datetime, end_time: datetime) -> set[int]:
+        stmt = select(ResponderUnavailability.responder_id).where(
+            ResponderUnavailability.starts_at < end_time,
+            ResponderUnavailability.ends_at > start_time,
+        )
+        return set(self.db.scalars(stmt).all())
+
+    def create_mobilization_notification(
+        self, notification: MobilizationNotification
+    ) -> MobilizationNotification:
+
+        self.db.add(notification)
+        self.db.commit()
+        self.db.refresh(notification)
+
+        return notification
+
+    def record_mobilization_response(
+        self,
+        responder_id: int,
+        notification_id: int,
+        token: str,
+        response: MobilizationStatus,
+        moment: datetime,
+    ) -> MobilizationNotification | None:
+
+        filters = (
+            MobilizationNotification.id == notification_id,
+            MobilizationNotification.responder_id == responder_id,
+            MobilizationNotification.response_token == token,
+        )
+
+        stmt = (
+            update(MobilizationNotification)
+            .where(
+                *filters,
+                MobilizationNotification.status == MobilizationStatus.PENDING
+            )
+            .values(
+                status=response,
+                responded_at=moment
+            )
+        )
+
+        self.db.execute(stmt)
+        self.db.commit()
+
+        return self.db.scalars(
+            select(MobilizationNotification)
+            .where(*filters)
+            .execution_options(populate_existing=True)
+        ).first()
+
+    def get_mobilization_notifications(
+        self, mission_id: int
+    ) -> list[MobilizationNotification]:
+
+        stmt = (
+            select(MobilizationNotification)
+            .where(MobilizationNotification.mission_id == mission_id)
+            .order_by(MobilizationNotification.id)
+        )
+
+        return list(self.db.scalars(stmt))
+
+    # tarea T10.1
+    def get_responders_by_ids(self, responder_ids: list[int]) -> list[Responder]:
+        """Obtiene los brigadistas correspondientes a una lista de IDs."""
+        if not responder_ids:
+            return []
+        stmt = select(Responder).where(Responder.id.in_(responder_ids))
+        return list(self.db.scalars(stmt))
+
+    def get_existing_mission_notifications_for_responders(
+        self, mission_id: int, responder_ids: list[int]
+    ) -> list[MobilizationNotification]:
+        """Busca notificaciones ya emitidas para esa misión y esos brigadistas."""
+        if not responder_ids:
+            return []
+        stmt = select(MobilizationNotification).where(
+            MobilizationNotification.mission_id == mission_id,
+            MobilizationNotification.responder_id.in_(responder_ids),
+        )
+        return list(self.db.scalars(stmt))
+
+    def create_mobilization_notifications_batch(
+        self, notifications: list[MobilizationNotification]
+    ) -> list[MobilizationNotification]:
+        """Persiste en una única transacción todas las notificaciones de la brigada."""
+        self.db.add_all(notifications)
+        self.db.commit()
+        for notification in notifications:
+            self.db.refresh(notification)
+        return notifications

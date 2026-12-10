@@ -18,11 +18,23 @@ from crisisops.modules.personnel.schemas import (
     CertificationUpdate,
     CertificationValidityOut,
     EligibilityQuery,
+    IndisponibilidadCrear,
+    IndisponibilidadExcepcional,
+    MobilizationDispatchRequest,
+    MobilizationDispatchResponse,
+    MobilizationNotificationResponse,
+    MobilizationResponseCreate,
+    RequisitosMisionEntrada,
+    RequisitosMisionTraducidos,
     ResponderCertificationProfile,
     ResponderOut,
     SkillAssign,
 )
-from crisisops.modules.personnel.service import PersonnelNotFoundError, PersonnelService
+from crisisops.modules.personnel.service import (
+    MobilizationResponseConflictError,
+    PersonnelNotFoundError,
+    PersonnelService,
+)
 
 router = APIRouter(prefix="/personnel", tags=["Grupo C - Personal y brigadas"])
 
@@ -302,3 +314,160 @@ def get_responder_certification_profile(
         )
     except DomainError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.put(
+    "/missions/{mission_id}/requirements",
+    response_model=RequisitosMisionTraducidos,
+    status_code=status.HTTP_200_OK,
+    summary="Registrar o actualizar los requisitos de personal de una misión",
+    description=(
+        "Recibe la solicitud de operaciones (Grupo D) con el nivel de riesgo y los perfiles "
+        "requeridos, la traduce a competencias exigidas y dotación mínima y reemplaza los "
+        "criterios vigentes de la misión."
+    ),
+)
+def upsert_mission_requirements(
+    mission_id: int,
+    solicitud: RequisitosMisionEntrada,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> RequisitosMisionTraducidos:
+    if solicitud.mision_id != mission_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="El identificador de la misión no coincide con el de la ruta.",
+        )
+    try:
+        return service.actualizar_requisitos_mision(solicitud)
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/missions/{mission_id}/requirements",
+    response_model=RequisitosMisionTraducidos,
+    status_code=status.HTTP_200_OK,
+    summary="Consultar los criterios de selección de personal vigentes de una misión",
+)
+def get_mission_requirements(
+    mission_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> RequisitosMisionTraducidos:
+    try:
+        return service.obtener_requisitos_mision(mission_id)
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.post(
+    "/responders/{responder_id}/unavailabilities",
+    response_model=IndisponibilidadExcepcional,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar un periodo de indisponibilidad excepcional",
+    description=(
+        "Registra una licencia médica, descanso o emergencia personal. Durante el periodo "
+        "[inicio, fin) el brigadista queda fuera de las búsquedas de personal y recupera su "
+        "disponibilidad automáticamente al terminar."
+    ),
+)
+def register_responder_unavailability(
+    responder_id: int,
+    payload: IndisponibilidadCrear,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> IndisponibilidadExcepcional:
+    try:
+        return service.registrar_indisponibilidad(
+            responder_id, payload.inicio, payload.fin, payload.motivo, payload.notas
+        )
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/responders/{responder_id}/unavailabilities",
+    response_model=list[IndisponibilidadExcepcional],
+    status_code=status.HTTP_200_OK,
+    summary="Listar los periodos de indisponibilidad de un brigadista",
+)
+def list_responder_unavailabilities(
+    responder_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> list[IndisponibilidadExcepcional]:
+    try:
+        return service.listar_indisponibilidades(responder_id)
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.patch(
+    "/responders/{responder_id}/notifications/{notification_id}/response",
+    response_model=MobilizationNotificationResponse,
+    summary="Confirmar o rechazar una alerta de movilización",
+)
+def respond_to_mobilization(
+    responder_id: int,
+    notification_id: int,
+    data: MobilizationResponseCreate,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+):
+    try:
+        return service.respond_to_mobilization(
+            responder_id,
+            notification_id,
+            data
+        )
+
+    except PersonnelNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e)
+        ) from e
+
+    except MobilizationResponseConflictError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e)
+        ) from e
+
+@router.get(
+    "/missions/{mission_id}/notifications",
+    response_model=list[MobilizationNotificationResponse],
+    summary="Consultar las respuestas de movilización de una misión",
+)
+def list_mobilization_notifications(
+    mission_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+):
+    return service.list_mobilization_notifications(mission_id)
+
+# tarea T10.1
+@router.post(
+    "/missions/{mission_id}/notifications",
+    response_model=MobilizationDispatchResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Enviar alertas simultáneas de movilización a los miembros de una brigada",
+)
+def dispatch_mobilization_notifications(
+    mission_id: int,
+    data: MobilizationDispatchRequest,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+):
+    try:
+        return service.dispatch_mobilization_notifications(mission_id, data)
+    except PersonnelNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        ) from e
+    except MobilizationResponseConflictError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e),
+        ) from e
+    except DomainError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e),
+        ) from e

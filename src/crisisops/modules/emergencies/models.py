@@ -159,10 +159,29 @@ class EmergencyAuditLog(Base):
     )
 
 
+class EmergencyAffectedZone(Base):
+    __tablename__ = "emergency_affected_zones"
 
+    id: Mapped[int] = mapped_column(primary_key=True)
 
+    emergency_id: Mapped[int] = mapped_column(
+        ForeignKey("emergencies.id"),
+        nullable=False,
+        index=True,
+    )
 
+    name: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+    )
 
+    description: Mapped[str | None] = mapped_column(
+        String(250),
+        nullable=True,
+    )
 
-
-
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        nullable=False,
+    )

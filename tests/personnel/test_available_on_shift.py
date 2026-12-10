@@ -12,10 +12,16 @@ from crisisops.modules.personnel.models import (
     AssignmentStatus,
     PersonnelAssignment,
     Responder,
+    ResponderUnavailability,
     Shift,
 )
 
-TABLAS = [Responder.__table__, Shift.__table__, PersonnelAssignment.__table__]
+TABLAS = [
+    Responder.__table__,
+    Shift.__table__,
+    PersonnelAssignment.__table__,
+    ResponderUnavailability.__table__,
+]
 MOMENTO = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
 
 

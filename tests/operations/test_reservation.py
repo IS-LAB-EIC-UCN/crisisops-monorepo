@@ -64,6 +64,8 @@ def test_elegir_candidatos_omite_lo_que_d_ya_usa(available, in_use, missing, exp
     [
         (None, True, [1], MissionNotFound),
         (MissionStatus.READY, True, [1], InvalidMissionState),
+        (MissionStatus.COMPLETED, True, [1], InvalidMissionState),
+        (MissionStatus.CANCELLED, True, [1], InvalidMissionState),
         (MissionStatus.PLANNED, False, [1], MissingMissionWindow),
         (MissionStatus.PLANNED, True, [], NothingToReserve),
         (MissionStatus.PLANNED, True, [0, 0], NothingToReserve),
@@ -110,6 +112,7 @@ def crear_servicio(create_assignment: Mock, release_resource: Mock) -> tuple:
     """Misión con 1 VEHICULO y 1 DRIVER; B ofrece 101 y 102, C ofrece 11 y 12."""
     mission = SimpleNamespace(
         id=7,
+        operation_id=3,
         status=MissionStatus.PLANNED,
         planned_start_at=START,
         planned_end_at=END,
@@ -151,6 +154,7 @@ def test_reservar_guarda_vehiculo_y_conductor_y_confirma() -> None:
         ("RESOURCE", 101, "101"),
         ("PERSONNEL", 11, "1"),
     ]
+    repository.add_log.assert_called_once_with(3, "MISSION_RESERVED", mission_id=7)
     repository.commit.assert_called_once()
 
 
@@ -174,6 +178,7 @@ def test_falla_en_grupo_c_libera_el_vehiculo_y_no_guarda_nada(
 
     release_resource.assert_called_once_with(101)
     repository.rollback.assert_called_once()
+    repository.add_log.assert_not_called()
     repository.commit.assert_not_called()
 
 

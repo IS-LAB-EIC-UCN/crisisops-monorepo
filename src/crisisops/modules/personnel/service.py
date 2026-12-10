@@ -4,9 +4,17 @@ from crisisops.core.exceptions import DomainError
 from crisisops.modules.personnel.models import (
     Certification,
     CertificationStatus,
+    MobilizationNotification,
+    MobilizationStatus,
     PersonnelAssignment,
     Responder,
     ResponderSkill,
+    ResponderUnavailability,
+    UnavailabilityReason,
+)
+from crisisops.modules.personnel.notifications import (
+    ConcurrentNotificationDispatcher,
+    NotificationPayload,
 )
 from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.schemas import (
@@ -14,20 +22,64 @@ from crisisops.modules.personnel.schemas import (
     CertificationCreate,
     CertificationUpdate,
     CertificationValidityOut,
+    IndisponibilidadExcepcional,
+    MobilizationDeliveryItem,
+    MobilizationDispatchRequest,
+    MobilizationDispatchResponse,
+    MobilizationResponseCreate,
+    RequisitoPerfilMision,
+    RequisitosMisionEntrada,
+    RequisitosMisionTraducidos,
     ResponderCertificationProfile,
     ResponderOut,
 )
+from crisisops.shared.enums import Priority, Severity
+
+PERFILES_POR_RIESGO: dict[Severity, dict[str, int]] = {
+    Severity.LOW: {
+        "DRIVER": 1,
+        "FIREFIGHTER": 1,
+    },
+    Severity.MEDIUM: {
+        "DRIVER": 1,
+        "FIREFIGHTER": 1,
+        "PARAMEDIC": 1,
+    },
+    Severity.HIGH: {
+        "DRIVER": 1,
+        "FIREFIGHTER": 2,
+        "PARAMEDIC": 1,
+        "RESCUE": 2,
+    },
+    Severity.CRITICAL: {
+        "DRIVER": 1,
+        "FIREFIGHTER": 2,
+        "PARAMEDIC": 2,
+        "RESCUE": 2,
+        "HAZMAT": 1,
+    },
+}
+
 
 
 class PersonnelNotFoundError(DomainError):
     """El brigadista o la certificación solicitados no existen."""
 
 
+class MobilizationResponseConflictError(DomainError):
+    """La notificación ya fue respondida con otra decisión."""
+
+
 class PersonnelService:
     """Casos de uso y reglas de negocio del módulo personnel."""
 
-    def __init__(self, repository: PersonnelRepository):
+    def __init__(self, repository: PersonnelRepository,
+                 notification_dispatcher: ConcurrentNotificationDispatcher | None = None,
+    ):
         self.repository = repository
+        self.notification_dispatcher = (
+            notification_dispatcher or ConcurrentNotificationDispatcher()
+        )
 
     def _assert_no_overlap(
         self,
@@ -135,6 +187,8 @@ class PersonnelService:
         if not responders:
             return eligible_responders
 
+        unavailable_ids = self.repository.get_unavailable_responder_ids(start_time, end_time)
+
         # RN-3: el requisito de certificación depende de la competencia.
         skills_requiring_certification = []
         for skill_code in dict.fromkeys(required_skills):
@@ -143,9 +197,9 @@ class PersonnelService:
                 skills_requiring_certification.append(skill_code)
 
         for responder in responders:
+            if responder.id in unavailable_ids:
+                continue
 
-           
-        
             covering_shift = self.repository.get_covering_shift(
                 responder.id,
                 start_time,
@@ -198,7 +252,11 @@ class PersonnelService:
     ) -> list[Responder]:
         """Retorna el personal de turno y disponible en el momento indicado."""
         target_moment = moment or datetime.now(UTC)
-        return self.repository.get_available_on_shift_responders(target_moment)
+        responders = self.repository.get_available_on_shift_responders(target_moment)
+        unavailable_ids = self.repository.get_unavailable_responder_ids(
+            target_moment, target_moment + timedelta(microseconds=1)
+        )
+        return [responder for responder in responders if responder.id not in unavailable_ids]
 
     def validate_brigade_coverage(
         self,
@@ -378,4 +436,277 @@ class PersonnelService:
             certifications=certifications,
             has_certification_alerts=has_alerts,
             eligible_for_critical_missions=not has_alerts,
+        )
+
+    @staticmethod
+    def _normalizar_nivel_riesgo(nivel_riesgo: str | Severity | Priority) -> Severity:
+        if isinstance(nivel_riesgo, Severity):
+            return nivel_riesgo
+        valor = str(nivel_riesgo).strip().upper()
+        try:
+            return Severity(valor)
+        except ValueError as err:
+            raise DomainError(f"Nivel de riesgo invalido: {nivel_riesgo}.") from err
+
+    def traducir_requisitos_mision(
+        self, solicitud: RequisitosMisionEntrada
+    ) -> RequisitosMisionTraducidos:
+        nivel_riesgo = self._normalizar_nivel_riesgo(solicitud.nivel_riesgo)
+        cantidades_por_perfil = dict(PERFILES_POR_RIESGO[nivel_riesgo])
+
+        for requisito in solicitud.requisitos_adicionales:
+            codigo_perfil = requisito.perfil.strip().upper()
+            if not codigo_perfil or requisito.cantidad < 1:
+                raise DomainError("Requisito adicional de personal invalido.")
+            cantidades_por_perfil[codigo_perfil] = max(
+                cantidades_por_perfil.get(codigo_perfil, 0),
+                requisito.cantidad,
+            )
+
+        perfiles_requeridos = [
+            RequisitoPerfilMision(perfil=perfil, cantidad=cantidad)
+            for perfil, cantidad in cantidades_por_perfil.items()
+        ]
+        resultado = RequisitosMisionTraducidos(
+            mision_id=solicitud.mision_id,
+            nivel_riesgo=nivel_riesgo.value,
+            competencias_requeridas=list(cantidades_por_perfil.keys()),
+            perfiles_requeridos=perfiles_requeridos,
+            dotacion_minima=sum(cantidades_por_perfil.values()),
+        )
+        guardado = self.repository.guardar_requisitos_mision(resultado)
+        if not isinstance(guardado, RequisitosMisionTraducidos):
+            PersonnelRepository(None).guardar_requisitos_mision(resultado)
+        return resultado
+
+    def actualizar_requisitos_mision(
+        self, solicitud: RequisitosMisionEntrada
+    ) -> RequisitosMisionTraducidos:
+        return self.traducir_requisitos_mision(solicitud)
+
+    def obtener_requisitos_mision(self, mision_id: int) -> RequisitosMisionTraducidos:
+        resultado = self.repository.obtener_requisitos_mision(mision_id)
+        if resultado is not None and not isinstance(resultado, RequisitosMisionTraducidos):
+            resultado = PersonnelRepository(None).obtener_requisitos_mision(mision_id)
+        if resultado is None:
+            raise PersonnelNotFoundError(
+                f"No existen requisitos registrados para la mision {mision_id}."
+            )
+        return resultado
+
+    def se_intersecta_rango(
+        self,
+        inicio_a: datetime,
+        fin_a: datetime,
+        inicio_b: datetime,
+        fin_b: datetime,
+    ) -> bool:
+        a_ini, a_fin = self._to_utc(inicio_a), self._to_utc(fin_a)
+        b_ini, b_fin = self._to_utc(inicio_b), self._to_utc(fin_b)
+        if a_ini >= a_fin or b_ini >= b_fin:
+            raise DomainError("La fecha de inicio debe ser anterior a la fecha de fin.")
+        return a_ini < b_fin and b_ini < a_fin
+
+    @staticmethod
+    def _to_indisponibilidad_out(registro: ResponderUnavailability) -> IndisponibilidadExcepcional:
+        return IndisponibilidadExcepcional(
+            id=registro.id,
+            brigadista_id=registro.responder_id,
+            inicio=registro.starts_at,
+            fin=registro.ends_at,
+            motivo=UnavailabilityReason(registro.reason).value,
+            notas=registro.notes,
+        )
+
+    def registrar_indisponibilidad(
+        self,
+        brigadista_id: int,
+        inicio: datetime,
+        fin: datetime,
+        motivo: str,
+        notas: str | None = None,
+    ) -> IndisponibilidadExcepcional:
+        inicio_utc = self._to_utc(inicio)
+        fin_utc = self._to_utc(fin)
+        if inicio_utc >= fin_utc:
+            raise DomainError("La fecha de inicio debe ser anterior a la fecha de fin.")
+
+        motivo_limpio = motivo.strip().upper()
+        try:
+            razon = UnavailabilityReason(motivo_limpio)
+        except ValueError as err:
+            raise DomainError(
+                f"Motivo de indisponibilidad invalido: {motivo}. "
+                "Use LICENCIA_MEDICA, DESCANSO o EMERGENCIA_PERSONAL."
+            ) from err
+
+        self._assert_responder_exists(brigadista_id)
+        registro = self.repository.save_unavailability(
+            ResponderUnavailability(
+                responder_id=brigadista_id,
+                starts_at=inicio_utc,
+                ends_at=fin_utc,
+                reason=razon,
+                notes=notas,
+            )
+        )
+        return self._to_indisponibilidad_out(registro)
+
+    def listar_indisponibilidades(self, brigadista_id: int) -> list[IndisponibilidadExcepcional]:
+        self._assert_responder_exists(brigadista_id)
+        return [
+            self._to_indisponibilidad_out(registro)
+            for registro in self.repository.get_responder_unavailabilities(brigadista_id)
+        ]
+
+    def tiene_indisponibilidad_en_rango(
+        self, brigadista_id: int, inicio: datetime, fin: datetime
+    ) -> bool:
+        inicio_utc = self._to_utc(inicio)
+        fin_utc = self._to_utc(fin)
+        if inicio_utc >= fin_utc:
+            raise DomainError("La fecha de inicio debe ser anterior a la fecha de fin.")
+        return bool(
+            self.repository.get_overlapping_unavailabilities(brigadista_id, inicio_utc, fin_utc)
+        )
+
+    def tiene_indisponibilidad_en_momento(self, brigadista_id: int, momento: datetime) -> bool:
+        momento_utc = self._to_utc(momento)
+        return self.tiene_indisponibilidad_en_rango(
+            brigadista_id, momento_utc, momento_utc + timedelta(microseconds=1)
+        )
+
+    def respond_to_mobilization(
+        self,
+        responder_id: int,
+        notification_id: int,
+        data: MobilizationResponseCreate,
+    ) -> MobilizationNotification:
+
+        response = MobilizationStatus(data.response)
+
+        notification = self.repository.record_mobilization_response(
+            responder_id=responder_id,
+            notification_id=notification_id,
+            token=data.token,
+            response=response,
+            moment=datetime.now(UTC),
+        )
+
+        if notification is None:
+            raise PersonnelNotFoundError(
+                "No existe una notificación válida para este brigadista."
+            )
+
+        if notification.status != response:
+            raise MobilizationResponseConflictError(
+                "La notificación ya fue respondida con otra decisión."
+            )
+
+        return notification
+
+    def list_mobilization_notifications(
+        self, mission_id: int
+    ) -> list[MobilizationNotification]:
+
+        return self.repository.get_mobilization_notifications(mission_id)
+    
+    # tarea T10.1
+    def dispatch_mobilization_notifications(
+        self,
+        mission_id: int,
+        data: MobilizationDispatchRequest,
+    ) -> MobilizationDispatchResponse:
+        """Valida la brigada, crea las notificaciones en BD y las envía simultáneamente."""
+        responders = self.repository.get_responders_by_ids(data.responder_ids)
+        responders_by_id = {r.id: r for r in responders}
+
+        missing_ids = [rid for rid in data.responder_ids if rid not in responders_by_id]
+        if missing_ids:
+            raise PersonnelNotFoundError(
+                f"No existen brigadistas con IDs: {missing_ids}."
+            )
+
+        inactive_ids = [
+            rid for rid in data.responder_ids if not responders_by_id[rid].is_active
+        ]
+        if inactive_ids:
+            raise DomainError(
+                f"Los brigadistas {inactive_ids} no se encuentran activos."
+            )
+
+        if data.required_skills:
+            missing_skills = self.validate_brigade_coverage(
+                responder_ids=data.responder_ids,
+                required_skills=data.required_skills,
+            )
+            if missing_skills:
+                raise DomainError(
+                    "La brigada no cubre todas las competencias requeridas: "
+                    f"{missing_skills}."
+                )
+
+        existing = self.repository.get_existing_mission_notifications_for_responders(
+            mission_id=mission_id,
+            responder_ids=data.responder_ids,
+        )
+        if existing:
+            already_notified = sorted({n.responder_id for n in existing})
+            raise MobilizationResponseConflictError(
+                f"Ya existen alertas emitidas para la misión {mission_id} "
+                f"y los brigadistas {already_notified}."
+            )
+
+        notifications = [
+            MobilizationNotification(
+                mission_id=mission_id,
+                responder_id=responder_id,
+            )
+            for responder_id in data.responder_ids
+        ]
+        saved_notifications = self.repository.create_mobilization_notifications_batch(
+            notifications
+        )
+
+        payloads = [
+            NotificationPayload(
+                notification_id=notification.id,
+                mission_id=mission_id,
+                responder_id=notification.responder_id,
+                badge_number=responders_by_id[notification.responder_id].badge_number,
+                responder_name=responders_by_id[notification.responder_id].name,
+                response_token=notification.response_token,
+                message=data.message,
+                channel=data.channel,
+                webhook_url=data.webhook_url,
+            )
+            for notification in saved_notifications
+        ]
+
+        delivery_results, total_latency_ms = self.notification_dispatcher.dispatch_all(
+            payloads
+        )
+        results_by_notif = {res.notification_id: res for res in delivery_results}
+
+        items = [
+            MobilizationDeliveryItem(
+                notification_id=notification.id,
+                responder_id=notification.responder_id,
+                status=notification.status,
+                channel=results_by_notif[notification.id].channel,
+                delivered=results_by_notif[notification.id].delivered,
+                latency_ms=results_by_notif[notification.id].latency_ms,
+                detail=results_by_notif[notification.id].detail,
+            )
+            for notification in saved_notifications
+        ]
+
+        delivered_count = sum(1 for item in items if item.delivered)
+        return MobilizationDispatchResponse(
+            mission_id=mission_id,
+            total_notified=len(items),
+            delivered_count=delivered_count,
+            failed_count=len(items) - delivered_count,
+            total_latency_ms=total_latency_ms,
+            results=items,
         )
