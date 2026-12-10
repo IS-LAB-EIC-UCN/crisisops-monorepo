@@ -7,6 +7,8 @@ from crisisops.modules.personnel.models import (
     PersonnelAssignment,
     Responder,
     ResponderSkill,
+    ResponderUnavailability,
+    UnavailabilityReason,
 )
 from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.schemas import (
@@ -14,6 +16,7 @@ from crisisops.modules.personnel.schemas import (
     CertificationCreate,
     CertificationUpdate,
     CertificationValidityOut,
+    IndisponibilidadExcepcional,
     RequisitoPerfilMision,
     RequisitosMisionEntrada,
     RequisitosMisionTraducidos,
@@ -164,6 +167,8 @@ class PersonnelService:
         if not responders:
             return eligible_responders
 
+        unavailable_ids = self.repository.get_unavailable_responder_ids(start_time, end_time)
+
         # RN-3: el requisito de certificación depende de la competencia.
         skills_requiring_certification = []
         for skill_code in dict.fromkeys(required_skills):
@@ -172,9 +177,9 @@ class PersonnelService:
                 skills_requiring_certification.append(skill_code)
 
         for responder in responders:
+            if responder.id in unavailable_ids:
+                continue
 
-           
-        
             covering_shift = self.repository.get_covering_shift(
                 responder.id,
                 start_time,
@@ -227,7 +232,11 @@ class PersonnelService:
     ) -> list[Responder]:
         """Retorna el personal de turno y disponible en el momento indicado."""
         target_moment = moment or datetime.now(UTC)
-        return self.repository.get_available_on_shift_responders(target_moment)
+        responders = self.repository.get_available_on_shift_responders(target_moment)
+        unavailable_ids = self.repository.get_unavailable_responder_ids(
+            target_moment, target_moment + timedelta(microseconds=1)
+        )
+        return [responder for responder in responders if responder.id not in unavailable_ids]
 
     def validate_brigade_coverage(
         self,
@@ -464,3 +473,86 @@ class PersonnelService:
                 f"No existen requisitos registrados para la mision {mision_id}."
             )
         return resultado
+
+    def se_intersecta_rango(
+        self,
+        inicio_a: datetime,
+        fin_a: datetime,
+        inicio_b: datetime,
+        fin_b: datetime,
+    ) -> bool:
+        a_ini, a_fin = self._to_utc(inicio_a), self._to_utc(fin_a)
+        b_ini, b_fin = self._to_utc(inicio_b), self._to_utc(fin_b)
+        if a_ini >= a_fin or b_ini >= b_fin:
+            raise DomainError("La fecha de inicio debe ser anterior a la fecha de fin.")
+        return a_ini < b_fin and b_ini < a_fin
+
+    @staticmethod
+    def _to_indisponibilidad_out(registro: ResponderUnavailability) -> IndisponibilidadExcepcional:
+        return IndisponibilidadExcepcional(
+            id=registro.id,
+            brigadista_id=registro.responder_id,
+            inicio=registro.starts_at,
+            fin=registro.ends_at,
+            motivo=UnavailabilityReason(registro.reason).value,
+            notas=registro.notes,
+        )
+
+    def registrar_indisponibilidad(
+        self,
+        brigadista_id: int,
+        inicio: datetime,
+        fin: datetime,
+        motivo: str,
+        notas: str | None = None,
+    ) -> IndisponibilidadExcepcional:
+        inicio_utc = self._to_utc(inicio)
+        fin_utc = self._to_utc(fin)
+        if inicio_utc >= fin_utc:
+            raise DomainError("La fecha de inicio debe ser anterior a la fecha de fin.")
+
+        motivo_limpio = motivo.strip().upper()
+        try:
+            razon = UnavailabilityReason(motivo_limpio)
+        except ValueError as err:
+            raise DomainError(
+                f"Motivo de indisponibilidad invalido: {motivo}. "
+                "Use LICENCIA_MEDICA, DESCANSO o EMERGENCIA_PERSONAL."
+            ) from err
+
+        self._assert_responder_exists(brigadista_id)
+        registro = self.repository.save_unavailability(
+            ResponderUnavailability(
+                responder_id=brigadista_id,
+                starts_at=inicio_utc,
+                ends_at=fin_utc,
+                reason=razon,
+                notes=notas,
+            )
+        )
+        return self._to_indisponibilidad_out(registro)
+
+    def listar_indisponibilidades(self, brigadista_id: int) -> list[IndisponibilidadExcepcional]:
+        self._assert_responder_exists(brigadista_id)
+        return [
+            self._to_indisponibilidad_out(registro)
+            for registro in self.repository.get_responder_unavailabilities(brigadista_id)
+        ]
+
+    def tiene_indisponibilidad_en_rango(
+        self, brigadista_id: int, inicio: datetime, fin: datetime
+    ) -> bool:
+        inicio_utc = self._to_utc(inicio)
+        fin_utc = self._to_utc(fin)
+        if inicio_utc >= fin_utc:
+            raise DomainError("La fecha de inicio debe ser anterior a la fecha de fin.")
+        return bool(
+            self.repository.get_overlapping_unavailabilities(brigadista_id, inicio_utc, fin_utc)
+        )
+
+    def tiene_indisponibilidad_en_momento(self, brigadista_id: int, momento: datetime) -> bool:
+        momento_utc = self._to_utc(momento)
+        return self.tiene_indisponibilidad_en_rango(
+            brigadista_id, momento_utc, momento_utc + timedelta(microseconds=1)
+        )
+

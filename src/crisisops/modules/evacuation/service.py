@@ -1,5 +1,7 @@
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from enum import Enum
+from typing import Any
 
 from fastapi import HTTPException, status
 
@@ -10,9 +12,13 @@ from crisisops.modules.evacuation.exceptions import (
     EmergenciaNoCompatible,
     GrupoANoDisponible,
     OcupacionInconsistente,
+    OperacionDeOtraEmergencia,
+    OperacionesNoDisponible,
+    OperacionNoEncontrada,
     OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEditable,
     OrdenEvacuacionNoEncontrada,
+    OrdenYaTieneMision,
     ReasignacionMismoRefugio,
     RefugioNoEncontrado,
     RefugioNoHabilitado,
@@ -33,6 +39,7 @@ from crisisops.modules.evacuation.models import (
     AlertAudience,
     AlertStatus,
     AlertType,
+    AuditLog,
     EvacuationOrder,
     EvacuationStatus,
     NotificationAttempt,
@@ -42,6 +49,7 @@ from crisisops.modules.evacuation.notifications import CanalNotificacion
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
     AlertRepository,
+    AuditRepository,
     EstadoRefugioRepository,
     EvacuationZoneRepository,
     InstruccionesRepository,
@@ -57,15 +65,75 @@ from crisisops.modules.evacuation.schemas import (
     EvacuationOrderDetailOut,
     EvacuationOut,
     InstruccionOut,
+    MisionEvacuacionOut,
     MovimientoPersonasOut,
     ReasignacionOut,
     RefugioDisponibleOut,
     SalidaOut,
     SituacionRefugioOut,
 )
+from crisisops.shared.enums import Priority
 
 ESTADOS_SIN_INGRESOS = (ShelterStatus.PLANNED.value, ShelterStatus.CLOSED.value)
 ESTADOS_ORDEN_EDITABLE = (EvacuationStatus.DRAFT.value, EvacuationStatus.ISSUED.value)
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, Enum):
+        return _json_value(value.value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    raise TypeError(f"Unsupported audit value type: {type(value).__name__}")
+
+
+class AuditService:
+    def __init__(self, repository: AuditRepository) -> None:
+        self.repository = repository
+
+    def record_event(
+        self,
+        *,
+        entity_type: str,
+        entity_id: int | str,
+        event_type: str,
+        actor: str = "system",
+        previous_value: Any = None,
+        new_value: Any = None,
+    ) -> AuditLog:
+        entry = AuditLog(
+            entity_type=entity_type,
+            entity_id=str(entity_id),
+            event_type=event_type,
+            actor=actor,
+            previous_value=_json_value(previous_value),
+            new_value=_json_value(new_value),
+        )
+        return self.repository.add(entry)
+
+    def get_history(self, entity_type: str, entity_id: str) -> list[AuditLog]:
+        return self.repository.get_history(entity_type, entity_id)
+
+
+def _auditar_estado_refugio(
+    auditoria: AuditService,
+    refugio_id: int,
+    estado_anterior: str,
+    estado_actual: str,
+) -> None:
+    if estado_anterior != estado_actual:
+        auditoria.record_event(
+            entity_type="shelter",
+            entity_id=refugio_id,
+            event_type="STATUS_CHANGED",
+            previous_value=estado_anterior,
+            new_value=estado_actual,
+        )
 
 
 class SituacionService:
@@ -148,8 +216,9 @@ class SituacionService:
 
 
 class AdmisionService:
-    def __init__(self, repository: AdmisionRepository) -> None:
+    def __init__(self, repository: AdmisionRepository, auditoria: AuditService) -> None:
         self.repository = repository
+        self.auditoria = auditoria
 
     def registrar_admision(
         self,
@@ -169,6 +238,7 @@ class AdmisionService:
             if personas > cupos_disponibles:
                 raise RefugioSinCupos(refugio_id, max(0, cupos_disponibles), personas)
 
+            estado_anterior = refugio.status
             admision = self.repository.guardar_admision(
                 refugio_id=refugio.id,
                 codigo_evacuado=codigo_evacuado,
@@ -178,6 +248,19 @@ class AdmisionService:
             if refugio.current_occupancy == refugio.capacity:
                 refugio.status = ShelterStatus.FULL.value
 
+            self.auditoria.record_event(
+                entity_type="shelter_admission",
+                entity_id=admision.id,
+                event_type="ADMISSION_REGISTERED",
+                new_value={
+                    "shelter_id": refugio.id,
+                    "status": admision.status,
+                    "people_count": admision.people_count,
+                },
+            )
+            _auditar_estado_refugio(
+                self.auditoria, refugio.id, estado_anterior, refugio.status
+            )
             self.repository.confirmar()
         except Exception:
             self.repository.deshacer()
@@ -189,8 +272,9 @@ class AdmisionService:
 class SalidaService:
     """Historia 3: registrar la salida de una persona o grupo y liberar sus cupos."""
 
-    def __init__(self, repository: SalidaRepository) -> None:
+    def __init__(self, repository: SalidaRepository, auditoria: AuditService) -> None:
         self.repository = repository
+        self.auditoria = auditoria
 
     def registrar_salida(self, refugio_id: int, admision_id: int) -> SalidaOut:
         """
@@ -219,6 +303,7 @@ class SalidaService:
                     refugio_id, refugio.current_occupancy, admision.people_count
                 )
 
+            estado_anterior = refugio.status
             admision.status = AdmissionStatus.DEPARTED.value
             admision.departed_at = datetime.now(UTC)
             refugio.current_occupancy -= admision.people_count
@@ -229,6 +314,23 @@ class SalidaService:
             ):
                 refugio.status = ShelterStatus.OPEN.value
 
+            self.auditoria.record_event(
+                entity_type="shelter_admission",
+                entity_id=admision.id,
+                event_type="ADMISSION_DEPARTED",
+                previous_value={
+                    "shelter_id": refugio.id,
+                    "status": AdmissionStatus.ACTIVE.value,
+                },
+                new_value={
+                    "shelter_id": refugio.id,
+                    "status": admision.status,
+                    "departed_at": admision.departed_at,
+                },
+            )
+            _auditar_estado_refugio(
+                self.auditoria, refugio.id, estado_anterior, refugio.status
+            )
             self.repository.confirmar()
         except Exception:
             self.repository.deshacer()
@@ -248,8 +350,9 @@ class SalidaService:
 
 
 class EstadoRefugioService:
-    def __init__(self, repository: EstadoRefugioRepository) -> None:
+    def __init__(self, repository: EstadoRefugioRepository, auditoria: AuditService) -> None:
         self.repository = repository
+        self.auditoria = auditoria
 
     def cambiar_estado(self, refugio_id: int, nuevo_estado: ShelterStatus) -> EstadoRefugioOut:
         try:
@@ -268,6 +371,12 @@ class EstadoRefugioService:
 
             if estado_final != estado_anterior:
                 refugio.status = estado_final.value
+                _auditar_estado_refugio(
+                    self.auditoria,
+                    refugio.id,
+                    estado_anterior.value,
+                    estado_final.value,
+                )
                 self.repository.confirmar()
         except Exception:
             self.repository.deshacer()
@@ -461,8 +570,9 @@ class AlertService:
 
 
 class ReasignacionService:
-    def __init__(self, repository: ReasignacionRepository) -> None:
+    def __init__(self, repository: ReasignacionRepository, auditoria: AuditService) -> None:
         self.repository = repository
+        self.auditoria = auditoria
 
     def listar_disponibles(self, personas: int) -> list[RefugioDisponibleOut]:
         return [
@@ -490,6 +600,8 @@ class ReasignacionService:
             if destino is None:
                 raise RefugioNoEncontrado(destino_id)
 
+            estado_origen_anterior = origen.status
+            estado_destino_anterior = destino.status
             admision = self.repository.get_admision_bloqueada(admision_id)
             if admision is None or admision.shelter_id != origen.id:
                 raise AdmisionNoEncontrada(admision_id, refugio_id)
@@ -524,6 +636,37 @@ class ReasignacionService:
             if destino.current_occupancy >= destino.capacity:
                 destino.status = ShelterStatus.FULL.value
 
+            self.auditoria.record_event(
+                entity_type="shelter_admission",
+                entity_id=admision.id,
+                event_type="ADMISSION_DEPARTED",
+                previous_value={
+                    "shelter_id": origen.id,
+                    "status": AdmissionStatus.ACTIVE.value,
+                },
+                new_value={
+                    "shelter_id": origen.id,
+                    "status": AdmissionStatus.DEPARTED.value,
+                    "destination_shelter_id": destino.id,
+                },
+            )
+            self.auditoria.record_event(
+                entity_type="shelter_admission",
+                entity_id=nueva_admision.id,
+                event_type="ADMISSION_REGISTERED",
+                new_value={
+                    "shelter_id": destino.id,
+                    "status": nueva_admision.status,
+                    "people_count": nueva_admision.people_count,
+                    "source_shelter_id": origen.id,
+                },
+            )
+            _auditar_estado_refugio(
+                self.auditoria, origen.id, estado_origen_anterior, origen.status
+            )
+            _auditar_estado_refugio(
+                self.auditoria, destino.id, estado_destino_anterior, destino.status
+            )
             self.repository.confirmar()
         except Exception:
             self.repository.deshacer()
@@ -557,9 +700,11 @@ class OrdenEvacuacionService:
         self,
         repository: OrdenEvacuacionRepository,
         obtener_estado_emergencia: Callable[[int], str | None],
+        auditoria: AuditService,
     ) -> None:
         self.repository = repository
         self.obtener_estado_emergencia = obtener_estado_emergencia
+        self.auditoria = auditoria
 
     def crear(self, emergency_id: int, actor: CurrentUser) -> EvacuationOrder:
         self._exigir_rol(actor)
@@ -581,17 +726,94 @@ class OrdenEvacuacionService:
     ) -> EvacuationOrder:
         self._exigir_rol(actor)
 
-        orden = self.repository.get_orden_para_actualizar(orden_id)
-        if orden is None:
-            raise OrdenEvacuacionNoEncontrada(orden_id)
-        if orden.status not in ORIGENES_PERMITIDOS[destino]:
-            raise TransicionNoPermitida(orden_id, orden.status, destino.value)
+        try:
+            orden = self.repository.get_orden_para_actualizar(orden_id)
+            if orden is None:
+                raise OrdenEvacuacionNoEncontrada(orden_id)
+            if orden.status not in ORIGENES_PERMITIDOS[destino]:
+                raise TransicionNoPermitida(orden_id, orden.status, destino.value)
 
-        orden.status = destino.value
-        self.repository.confirmar()
+            estado_anterior = orden.status
+            orden.status = destino.value
+            self.auditoria.record_event(
+                entity_type="evacuation_order",
+                entity_id=orden.id,
+                event_type="STATUS_CHANGED",
+                actor=actor.username,
+                previous_value=estado_anterior,
+                new_value=orden.status,
+            )
+            self.repository.confirmar()
+        except Exception:
+            self.repository.deshacer()
+            raise
         return orden
 
     @staticmethod
     def _exigir_rol(actor: CurrentUser) -> None:
         if actor.role not in ROLES_GESTION_ORDENES:
             raise RolNoAutorizado(actor.role.value)
+
+
+class MisionEvacuacionService:
+    def __init__(
+        self,
+        repository: OrdenEvacuacionRepository,
+        obtener_emergencia_de_operacion: Callable[[int], int | None],
+        crear_mision: Callable[[int, str, str, str], int],
+    ) -> None:
+        self.repository = repository
+        self.obtener_emergencia_de_operacion = obtener_emergencia_de_operacion
+        self.crear_mision = crear_mision
+
+    def solicitar_mision(
+        self, orden_id: int, operation_id: int, prioridad: Priority, actor: CurrentUser
+    ) -> MisionEvacuacionOut:
+        try:
+            if actor.role not in ROLES_GESTION_ORDENES:
+                raise RolNoAutorizado(actor.role.value)
+
+            orden = self._orden_vinculable(orden_id)
+
+            emergencia_operacion = self.obtener_emergencia_de_operacion(operation_id)
+            if emergencia_operacion is None:
+                raise OperacionNoEncontrada(operation_id)
+            if not _misma_emergencia(emergencia_operacion, orden.emergency_id):
+                raise OperacionDeOtraEmergencia(
+                    operation_id, emergencia_operacion, orden.emergency_id
+                )
+
+            mission_id = self.crear_mision(
+                operation_id, f"Evacuación orden {orden_id}", prioridad.value, actor.username
+            )
+
+            orden = self._orden_vinculable(orden_id)
+            orden.mission_id = mission_id
+            self.repository.confirmar()
+        except (ConnectionError, TimeoutError) as error:
+            self.repository.deshacer()
+            raise OperacionesNoDisponible(operation_id) from error
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return MisionEvacuacionOut(
+            orden_id=orden_id, mission_id=mission_id, operation_id=operation_id
+        )
+
+    def _orden_vinculable(self, orden_id: int) -> EvacuationOrder:
+        orden = self.repository.get_orden_para_actualizar(orden_id)
+        if orden is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        if orden.status != EvacuationStatus.ACTIVE.value:
+            raise OrdenEvacuacionNoActiva(orden_id, orden.status)
+        if orden.mission_id is not None:
+            raise OrdenYaTieneMision(orden_id, orden.mission_id)
+        return orden
+
+
+def _misma_emergencia(emergency_id_operacion: int, emergency_id_orden: str) -> bool:
+    try:
+        return int(emergency_id_orden) == emergency_id_operacion
+    except ValueError:
+        return False

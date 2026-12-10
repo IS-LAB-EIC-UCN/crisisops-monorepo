@@ -8,6 +8,7 @@ from crisisops.core.database import Base, get_db
 from crisisops.main import app
 from crisisops.modules.evacuation.models import (
     Alert,
+    AuditLog,
     EvacuationOrder,
     EvacuationStatus,
     EvacuationZone,
@@ -19,6 +20,7 @@ from crisisops.modules.evacuation.models import (
 from crisisops.modules.evacuation.router import get_affected_zones_provider
 
 TABLAS_EVACUACION = [
+    AuditLog.__table__,
     EvacuationOrder.__table__,
     EvacuationZone.__table__,
     Alert.__table__,

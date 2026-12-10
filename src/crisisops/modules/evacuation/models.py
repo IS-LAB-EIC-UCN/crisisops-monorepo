@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -11,6 +12,8 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy.orm import Mapped, mapped_column
 
 from crisisops.core.database import Base
 
@@ -73,6 +76,7 @@ class EvacuationZone(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     order: Mapped[EvacuationOrder] = relationship("EvacuationOrder", back_populates="zones")
+    mission_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
 
 class Shelter(Base):
@@ -205,5 +209,29 @@ class NotificationAttempt(Base):
         String(20), nullable=False, default=NotificationStatus.ENTREGADA.value
     )
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index(
+            "ix_audit_logs_entity_history",
+            "entity_type",
+            "entity_id",
+            "occurred_at",
+            "id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    actor: Mapped[str] = mapped_column(String(120), nullable=False)
+    previous_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    new_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -18,6 +18,8 @@ from crisisops.modules.personnel.schemas import (
     CertificationUpdate,
     CertificationValidityOut,
     EligibilityQuery,
+    IndisponibilidadCrear,
+    IndisponibilidadExcepcional,
     RequisitosMisionEntrada,
     RequisitosMisionTraducidos,
     ResponderCertificationProfile,
@@ -347,3 +349,46 @@ def get_mission_requirements(
         return service.obtener_requisitos_mision(mission_id)
     except PersonnelNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.post(
+    "/responders/{responder_id}/unavailabilities",
+    response_model=IndisponibilidadExcepcional,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar un periodo de indisponibilidad excepcional",
+    description=(
+        "Registra una licencia médica, descanso o emergencia personal. Durante el periodo "
+        "[inicio, fin) el brigadista queda fuera de las búsquedas de personal y recupera su "
+        "disponibilidad automáticamente al terminar."
+    ),
+)
+def register_responder_unavailability(
+    responder_id: int,
+    payload: IndisponibilidadCrear,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> IndisponibilidadExcepcional:
+    try:
+        return service.registrar_indisponibilidad(
+            responder_id, payload.inicio, payload.fin, payload.motivo, payload.notas
+        )
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/responders/{responder_id}/unavailabilities",
+    response_model=list[IndisponibilidadExcepcional],
+    status_code=status.HTTP_200_OK,
+    summary="Listar los periodos de indisponibilidad de un brigadista",
+)
+def list_responder_unavailabilities(
+    responder_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> list[IndisponibilidadExcepcional]:
+    try:
+        return service.listar_indisponibilidades(responder_id)
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
