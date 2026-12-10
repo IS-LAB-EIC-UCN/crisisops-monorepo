@@ -1,6 +1,10 @@
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from crisisops.modules.personnel.models import MobilizationStatus
+from crisisops.modules.personnel.notifications import NotificationChannel  # tarea T10.1
 
 
 def _to_utc(dt: datetime) -> datetime:
@@ -290,3 +294,89 @@ class IndisponibilidadExcepcional(BaseModel):
     motivo: str
     notas: str | None = None
 
+
+class MobilizationResponseCreate(BaseModel):
+    response: Literal["CONFIRMED", "REJECTED"]
+
+    token: str = Field(
+        min_length=43,
+        max_length=43,
+        pattern=r"^[A-Za-z0-9_-]+$"
+    )
+
+
+class MobilizationNotificationResponse(BaseModel):
+    id: int
+    mission_id: int
+    responder_id: int
+    status: MobilizationStatus
+    created_at: datetime
+    responded_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("created_at", "responded_at")
+    @classmethod
+    def normalize_dates(cls, value: datetime | None) -> datetime | None:
+        return _to_utc(value) if value is not None else None
+# tarea T10.1
+class MobilizationDispatchRequest(BaseModel):
+    """Solicitud para notificar simultáneamente a los miembros de una brigada."""
+
+    responder_ids: list[int] = Field(
+        ...,
+        min_length=1,
+        description="IDs de los brigadistas seleccionados para la misión",
+    )
+    required_skills: list[str] = Field(
+        default_factory=list,
+        description="Competencias opcionales para validar cobertura completa antes de notificar",
+    )
+    channel: NotificationChannel = NotificationChannel.SIMULATED
+    message: str = Field(
+        default="Alerta de movilización inmediata para despliegue.",
+        min_length=1,
+        max_length=500,
+    )
+    webhook_url: str | None = Field(
+        default=None,
+        description="URL destino si el canal seleccionado es WEBHOOK",
+    )
+
+    @field_validator("responder_ids")
+    @classmethod
+    def validate_unique_responders(cls, value: list[int]) -> list[int]:
+        if len(set(value)) != len(value):
+            raise ValueError("La brigada no puede incluir brigadistas duplicados.")
+        return value
+
+    @field_validator("message")
+    @classmethod
+    def validate_message_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("El mensaje de movilización no puede estar vacío.")
+        return cleaned
+
+
+class MobilizationDeliveryItem(BaseModel):
+    """Estado individual de envío por brigadista (sin exponer response_token)."""
+
+    notification_id: int
+    responder_id: int
+    status: MobilizationStatus
+    channel: NotificationChannel
+    delivered: bool
+    latency_ms: float
+    detail: str
+
+
+class MobilizationDispatchResponse(BaseModel):
+    """Resumen del envío simultáneo de alertas de movilización."""
+
+    mission_id: int
+    total_notified: int
+    delivered_count: int
+    failed_count: int
+    total_latency_ms: float
+    results: list[MobilizationDeliveryItem]
