@@ -7,9 +7,9 @@ from fastapi import HTTPException, status
 
 from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
-    CapacidadInferiorOcupacion,
     AlertaAllClearOrdenActiva,
     AlertaNoEncontrada,
+    CapacidadInferiorOcupacion,
     EmergenciaNoCompatible,
     GrupoANoDisponible,
     OcupacionInconsistente,
