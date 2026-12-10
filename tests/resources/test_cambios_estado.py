@@ -1,5 +1,8 @@
+from datetime import UTC, datetime
+
 import pytest
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from crisisops.modules.resources.exceptions import RecursoNoEncontrado, TransicionNoPermitida
@@ -186,7 +189,8 @@ def test_liberar_recurso_asignado(client, db_session, estado):
 
 @pytest.mark.parametrize("estado", ["RESERVED", "DEPLOYED"])
 def test_liberar_con_mantenimiento(client, db_session, estado):
-    # Si el recurso requiere mantenimiento, responde 200 y queda en mantenimiento
+    # Si el recurso requiere mantenimiento, responde 200, queda en mantenimiento y el cambio
+    # queda en el historial (HU-10)
 
     id_recurso = registrar(client)
     poner_estado(db_session, id_recurso, estado)
@@ -198,28 +202,9 @@ def test_liberar_con_mantenimiento(client, db_session, estado):
     assert response.json()["estadoActual"] == "EN MANTENIMIENTO"
     assert estado_en_bd(db_session, id_recurso) == "EN MANTENIMIENTO"
     historial = db_session.scalars(select(historial_mantenimiento)).all()
-    assert len(historial) == 1
-    assert historial[0].descripcion == "liberar a mantenimiento"
-
-def test_mantenimiento_registra_envio_y_retorno(client, db_session):
-    id_recurso = registrar(client)
-
-    enviado = client.post(f"{URL}/{id_recurso}/mantenimiento")
-
-    assert enviado.status_code == 200
-    assert enviado.json()["estadoAnterior"] == "DISPONIBLE"
-    assert enviado.json()["estadoActual"] == "EN MANTENIMIENTO"
-
-    retornado = client.post(f"{URL}/{id_recurso}/retorno-servicio")
-
-    assert retornado.status_code == 200
-    assert retornado.json()["estadoAnterior"] == "EN MANTENIMIENTO"
-    assert retornado.json()["estadoActual"] == "DISPONIBLE"
-    historial = db_session.scalars(select(historial_mantenimiento)).all()
-    assert [evento.descripcion for evento in historial] == [
-        "enviar a mantenimiento",
-        "retornar a servicio",
-    ]
+    assert [
+        (evento.estado_anterior, evento.estado_nuevo, evento.descripcion) for evento in historial
+    ] == [(estado, "EN MANTENIMIENTO", "liberar a mantenimiento")]
 
 @pytest.mark.parametrize("cuerpo", [{"requiereMantenimiento": False}, {}])
 def test_liberar_sin_mantenimiento(client, db_session, cuerpo):
@@ -309,6 +294,110 @@ def test_liberar_cuerpo_invalido(client, db_session, cuerpo):
 
     assert response.status_code == 422
     assert estado_en_bd(db_session, id_recurso) == "RESERVED"
+
+def test_mantenimiento_registra_envio_y_retorno(client, db_session):
+    # Responde 200 al enviar y al retornar, y cada cambio queda en el historial del recurso
+    # con el estado anterior, el nuevo, la fecha y la descripción
+
+    registrar(client)  # otro recurso, para que el id del historial no coincida por casualidad
+    id_recurso = registrar(client)
+    antes = datetime.now(UTC)
+
+    enviado = client.post(f"{URL}/{id_recurso}/mantenimiento")
+
+    assert enviado.status_code == 200
+    assert enviado.json()["estadoAnterior"] == "DISPONIBLE"
+    assert enviado.json()["estadoActual"] == "EN MANTENIMIENTO"
+    assert estado_en_bd(db_session, id_recurso) == "EN MANTENIMIENTO"
+
+    retornado = client.post(f"{URL}/{id_recurso}/retorno-servicio")
+
+    assert retornado.status_code == 200
+    assert retornado.json()["estadoAnterior"] == "EN MANTENIMIENTO"
+    assert retornado.json()["estadoActual"] == "DISPONIBLE"
+    assert estado_en_bd(db_session, id_recurso) == "DISPONIBLE"
+    historial = db_session.scalars(select(historial_mantenimiento)).all()
+    assert [
+        (evento.id_recursos, evento.estado_anterior, evento.estado_nuevo, evento.descripcion)
+        for evento in historial
+    ] == [
+        (id_recurso, "DISPONIBLE", "EN MANTENIMIENTO", "enviar a mantenimiento"),
+        (id_recurso, "EN MANTENIMIENTO", "DISPONIBLE", "retornar a servicio"),
+    ]
+    # SQLite devuelve la fecha sin zona horaria; se guarda en UTC
+    for evento in historial:
+        assert antes <= evento.fecha_mantenimiento.replace(tzinfo=UTC) <= datetime.now(UTC)
+
+def test_mantenimiento_sale_y_vuelve_a_disponibles(client):
+    # Un recurso en mantenimiento deja de aparecer entre los disponibles y vuelve al retornar
+
+    id_recurso = registrar(client)
+
+    client.post(f"{URL}/{id_recurso}/mantenimiento")
+    en_mantenimiento = client.get(f"{URL}/disponibles").json()
+    client.post(f"{URL}/{id_recurso}/retorno-servicio")
+    retornado = client.get(f"{URL}/disponibles").json()
+
+    assert id_recurso not in [recurso["idRecurso"] for recurso in en_mantenimiento]
+    assert id_recurso in [recurso["idRecurso"] for recurso in retornado]
+
+@pytest.mark.parametrize("estado", ["RESERVED", "DEPLOYED", "EN MANTENIMIENTO", "OUT_OF_SERVICE"])
+def test_mantenimiento_no_permitido(client, db_session, estado):
+    # Solo se envía a mantenimiento un recurso disponible: si no, responde 409 y no deja historial
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, estado)
+
+    response = client.post(f"{URL}/{id_recurso}/mantenimiento")
+
+    assert response.status_code == 409
+    assert estado in response.json()["detail"]
+    assert estado_en_bd(db_session, id_recurso) == estado
+    assert db_session.scalars(select(historial_mantenimiento)).all() == []
+
+@pytest.mark.parametrize("estado", ["DISPONIBLE", "RESERVED", "DEPLOYED", "OUT_OF_SERVICE"])
+def test_retorno_no_permitido(client, db_session, estado):
+    # Solo vuelve a servicio un recurso en mantenimiento: si no, responde 409 y no deja historial
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, estado)
+
+    response = client.post(f"{URL}/{id_recurso}/retorno-servicio")
+
+    assert response.status_code == 409
+    assert estado in response.json()["detail"]
+    assert estado_en_bd(db_session, id_recurso) == estado
+    assert db_session.scalars(select(historial_mantenimiento)).all() == []
+
+def test_mantenimiento_sin_historial_no_cambia_estado(client, db_session):
+    # Si el historial no se puede guardar (por ejemplo, falta la tabla), el estado tampoco cambia
+
+    id_recurso = registrar(client)
+    historial_mantenimiento.__table__.drop(db_session.get_bind())
+
+    with pytest.raises(SQLAlchemyError):
+        client.post(f"{URL}/{id_recurso}/mantenimiento")
+
+    assert estado_en_bd(db_session, id_recurso) == "DISPONIBLE"
+
+@pytest.mark.parametrize("accion", ["mantenimiento", "retorno-servicio"])
+def test_mantenimiento_recurso_inexistente(client, db_session, accion):
+    # Responde 404 e indica que el id no existe, sin dejar nada en el historial
+
+    response = client.post(f"{URL}/999/{accion}")
+
+    assert response.status_code == 404
+    assert "999" in response.json()["detail"]
+    assert db_session.scalars(select(historial_mantenimiento)).all() == []
+
+@pytest.mark.parametrize("id_recurso", ["0", "100000000000000000000"])
+@pytest.mark.parametrize("accion", ["mantenimiento", "retorno-servicio"])
+def test_mantenimiento_id_fuera_de_rango(client, accion, id_recurso):
+    # Un id que no es válido o no cabe en la base responde 422 en vez de un error interno
+
+    response = client.post(f"{URL}/{id_recurso}/{accion}")
+
+    assert response.status_code == 422
 
 def test_deshacer_despliegue(client, db_session):
     # Operaciones revierte un despliegue cuando su despacho falla: el recurso vuelve a reservado
