@@ -152,6 +152,13 @@ class OperacionesNoDisponible(DomainError):
             f"No se pudo contactar al módulo de Operaciones para la operación {operation_id}."
         )
 
+class CapacidadInferiorOcupacion(DomainError):
+    def __init__(self, refugio_id: int, capacidad: int, ocupacion: int) -> None:
+        super().__init__(
+            f"No se puede establecer la capacidad del refugio {refugio_id} "
+            f"en {capacidad}: su ocupación actual es {ocupacion}."
+        )
+
 
 class EvacueeAlreadyExists(DomainError):
     def __init__(self, code: str) -> None:
@@ -181,9 +188,3 @@ class FamilyGroupAlreadyExists(DomainError):
 class FamilyGroupNotFound(DomainError):
     def __init__(self, group_id: int) -> None:
         super().__init__(f"El grupo familiar con id {group_id} no existe.")
-class CapacidadInferiorOcupacion(DomainError):
-    def __init__(self, refugio_id: int, capacidad: int, ocupacion: int) -> None:
-        super().__init__(
-            f"No se puede establecer la capacidad del refugio {refugio_id} "
-            f"en {capacidad}: su ocupación actual es {ocupacion}."
-        )

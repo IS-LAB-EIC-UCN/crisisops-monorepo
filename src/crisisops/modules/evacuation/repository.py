@@ -339,35 +339,6 @@ class AuditRepository:
         return list(self.db.scalars(statement).all())
 
 
-class EvacueeRepository:
-    def __init__(self, db: Session) -> None:
-        self.db = db
-
-    def get_evacuee_by_code(self, code: str) -> EvacueeRecord | None:
-        stmt = select(EvacueeRecord).where(EvacueeRecord.evacuee_code == code)
-        return self.db.scalars(stmt).first()
-
-    def get_family_group(self, group_id: int) -> FamilyGroup | None:
-        return self.db.get(FamilyGroup, group_id)
-
-    def get_family_group_by_code(self, code: str) -> FamilyGroup | None:
-        stmt = select(FamilyGroup).where(FamilyGroup.family_group_code == code)
-        return self.db.scalars(stmt).first()
-
-    def save_evacuee(self, evacuee: EvacueeRecord) -> EvacueeRecord:
-        self.db.add(evacuee)
-        self.db.flush()
-        return evacuee
-
-    def save_family_group(self, group: FamilyGroup) -> FamilyGroup:
-        self.db.add(group)
-        self.db.flush()
-        return group
-
-    def commit(self) -> None:
-        self.db.commit()
-
-    def rollback(self) -> None:
 class ShelterRepository:
     """Persistencia para el registro y administración de refugios (HU-09)."""
 
@@ -403,4 +374,36 @@ class ShelterRepository:
         self.db.commit()
 
     def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class EvacueeRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_evacuee_by_code(self, code: str) -> EvacueeRecord | None:
+        stmt = select(EvacueeRecord).where(EvacueeRecord.evacuee_code == code)
+        return self.db.scalars(stmt).first()
+
+    def get_family_group(self, group_id: int) -> FamilyGroup | None:
+        return self.db.get(FamilyGroup, group_id)
+
+    def get_family_group_by_code(self, code: str) -> FamilyGroup | None:
+        stmt = select(FamilyGroup).where(FamilyGroup.family_group_code == code)
+        return self.db.scalars(stmt).first()
+
+    def save_evacuee(self, evacuee: EvacueeRecord) -> EvacueeRecord:
+        self.db.add(evacuee)
+        self.db.flush()
+        return evacuee
+
+    def save_family_group(self, group: FamilyGroup) -> FamilyGroup:
+        self.db.add(group)
+        self.db.flush()
+        return group
+
+    def commit(self) -> None:
+        self.db.commit()
+
+    def rollback(self) -> None:
         self.db.rollback()
