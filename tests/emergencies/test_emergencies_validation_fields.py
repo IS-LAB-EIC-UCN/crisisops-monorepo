@@ -41,6 +41,35 @@ def _reload(db_session, emergency_id: int) -> Emergency | None:
     db_session.expire_all()
     return db_session.get(Emergency, emergency_id)
 
+def test_missing_fields_update_after_each_correction(client, db_session):
+    """HU-05 CA-03: completar los campos por etapas conserva el estado REPORTED."""
+    report = VALID_REPORT.copy()
+    description = report.pop("description")
+    severity = report.pop("severity")
+    emergency_id = _create_emergency(client, report)
+    url = f"{URL_CREATION}/{emergency_id}"
+
+    initial = _validate_fields(client, emergency_id)
+    assert initial.status_code == 200, initial.text
+    assert set(initial.json()["errors_fields"]) == {"description", "severity"}
+    assert initial.json()["ready_for_validation"] is False
+
+    edited = client.patch(url, json={"description": description})
+    assert edited.status_code == 200, edited.text
+    partial = _validate_fields(client, emergency_id)
+    assert partial.status_code == 200, partial.text
+    assert set(partial.json()["errors_fields"]) == {"severity"}
+    assert partial.json()["ready_for_validation"] is False
+
+    edited = client.patch(url, json={"severity": severity})
+    assert edited.status_code == 200, edited.text
+    complete = _validate_fields(client, emergency_id)
+    assert complete.status_code == 200, complete.text
+    assert complete.json()["errors_fields"] == {}
+    assert complete.json()["ready_for_validation"] is True
+    assert _reload(db_session, emergency_id).status == EmergencyStatus.REPORTED
+
+
 def test_valid_report_fields(client, db_session):
     emergency_id = _create_emergency(client, VALID_REPORT)
 
@@ -96,3 +125,66 @@ def test_other_type_requires_detail(client):
     assert body["ready_for_validation"] is False
     assert list(body["errors_fields"]) == ["type_detail"]
 
+def test_blank_is_rejected_when_registering(client):
+
+    response = client.post(
+        URL_CREATION, json={**VALID_REPORT, "title": " " * 20}
+    )
+
+    assert response.status_code == 422
+
+def test_blank_test_is_rejected_when_editing(client):
+    emergency_id = _create_emergency(client, VALID_REPORT)
+
+    response = client.patch(
+        f"{URL_CREATION}/{emergency_id}", json={"description": " " * 120}
+    )
+
+    assert response.status_code == 422
+
+def test_blank_description_in_database_is_not_ready_for_validation(client,
+    db_session):
+    emergency_id = _create_emergency(client, VALID_REPORT)
+    emergency = _reload(db_session, emergency_id)
+    emergency.description = " " * 120
+    db_session.commit()
+
+    body = _validate_fields(client, emergency_id).json()
+
+    assert body["ready_for_validation"] is False
+    assert "description" in body["errors_fields"]
+
+def test_report_can_be_corrected_and_then_validated(client, db_session):
+    incomplete = VALID_REPORT.copy()
+    incomplete.pop("description")
+    incomplete.pop("severity")
+    emergency_id = _create_emergency(client, incomplete)
+    url_validation = f"{URL_CREATION}/{emergency_id}/validate"
+
+    #1) Falla: faltan campos, no se puede aprobar y sigue en REPORTED
+    first = client.post(url_validation, json={"approved": True})
+    assert first.status_code == 422
+    assert first.json()["error"] == "emergency_validation_error"
+    assert _reload(db_session, emergency_id).status == EmergencyStatus.REPORTED
+
+    #2) Se corrige: se completan los campos faltaban
+    fixed = client.patch(
+        f"{URL_CREATION}/{emergency_id}",
+        json={
+            "description": VALID_REPORT["description"],
+            "severity": VALID_REPORT["severity"],
+        },
+    )
+    assert fixed.status_code == 200, fixed.text
+
+    #3) Ahora si validamos
+    second = client.post(url_validation, json={"approved": True})
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "VALIDATED"
+
+def test_empty_reported_by_is_rejected(client):
+    for blank in ("", "   "):
+        response = client.post(URL_CREATION, json={**VALID_REPORT,
+        "reported_by": blank})
+
+        assert response.status_code == 422
