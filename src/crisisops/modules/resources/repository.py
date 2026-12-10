@@ -132,6 +132,25 @@ class ResourcesRepository:
     def obtener_vehiculo(self, id_recurso: int) -> Vehiculo | None:
         return self.db.get(Vehiculo, id_recurso)
 
+    def obtener_por_id_con_bloqueo(self, id_recurso: int) -> Resource | None:
+        stmt = (
+            select(Resource)
+            .where(Resource.id == id_recurso)
+            .with_for_update()
+        )
+        return self.db.scalar(stmt)
+
+    def actualizar_estado_recurso(self, recurso: Resource, nuevo_estado: str) -> Resource:
+        try:
+            recurso.estado_recurso = nuevo_estado
+            self.db.add(recurso)
+            self.db.commit()
+            self.db.refresh(recurso)
+            return recurso
+        except SQLAlchemyError:
+            self.db.rollback()
+            raise
+
     def obtener_tipos_registrados(self) -> list[str]:
         tipos: list[str] = []
         if self.db.scalar(select(implementos.id_recursos).limit(1)) is not None:

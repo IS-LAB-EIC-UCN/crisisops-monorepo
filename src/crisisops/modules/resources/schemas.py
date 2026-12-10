@@ -157,3 +157,17 @@ class VehiculoIn(RecursoBaseIn):
 
 
 RecursoIn = Annotated[ImplementoIn | VehiculoIn, Field(discriminator="tipoRecurso")]
+class ReservaRecursoIn(BaseModel):
+    mission_id: int | None = Field(
+        default=None, gt=0, description="ID de la misión asociada (opcional)"
+    )
+
+
+class ReservaRecursoOut(BaseModel):
+    idRecurso: int = Field(validation_alias="id")
+    nombreRecurso: str = Field(validation_alias="name")
+    estadoAnterior: str
+    estadoRecurso: str = Field(validation_alias="estado_recurso")
+    mensaje: str
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)

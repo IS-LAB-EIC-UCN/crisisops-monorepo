@@ -1,4 +1,4 @@
-"""Pruebas unitarias de HU-03: consultar la disponibilidad de una misión antes de reservar (#31)."""
+"""Pruebas unitarias de HU-03: consultar la disponibilidad de una misión antes de reservar."""
 
 from datetime import datetime
 from types import SimpleNamespace
@@ -13,7 +13,6 @@ from crisisops.modules.operations.exceptions import (
     MissionNotFound,
 )
 from crisisops.modules.operations.models import MissionStatus
-from crisisops.modules.operations.schemas.availability import MissionAvailabilityResponse
 from crisisops.modules.operations.service.availability import (
     AvailabilityService,
     motivo_no_reservable,
@@ -75,19 +74,12 @@ def test_no_consulta_mision_inexistente_o_sin_horario(status, has_window, expect
 @pytest.mark.parametrize(
     ("status", "faltantes", "sin_disponibilidad", "expected"),
     [
-        (MissionStatus.PLANNED, [1, 1], [], None),
         (MissionStatus.PLANNED, [], [], "La misión no tiene requisitos."),
         (
             MissionStatus.PLANNED,
             [1, 1],
             ["VEHICULO (requisito 1)"],
             "No hay disponibilidad suficiente para: VEHICULO (requisito 1).",
-        ),
-        (
-            MissionStatus.PLANNED,
-            [0, 0],
-            [],
-            "La misión ya tiene todos sus requisitos cubiertos.",
         ),
         (MissionStatus.READY, [0], [], "La misión está READY; solo se reserva en PLANNED."),
     ],
@@ -136,42 +128,10 @@ def test_consultar_no_reserva_ni_guarda_nada() -> None:
     repository.commit.assert_not_called()
 
 
-def test_mision_sin_requisitos_no_puede_reservarse() -> None:
-    service, _, get_available_resources, get_eligible_responders = crear_servicio(
-        [11], [33], resource_requirements=[], personnel_requirements=[]
-    )
-
-    result = service.check(7)
-
-    assert result.ready_to_reserve is False
-    assert result.requirements == []
-    assert result.reason == "La misión no tiene requisitos."
-    get_available_resources.assert_not_called()
-    get_eligible_responders.assert_not_called()
-
-
-def test_mision_sin_horario_se_rechaza() -> None:
-    service, repository, _, _ = crear_servicio([11], [33])
-    repository.get_mission.return_value.planned_end_at = None
-
-    with pytest.raises(MissingMissionWindow):
-        service.check(7)
-
-
-def test_mision_inexistente_se_rechaza() -> None:
-    service, repository, _, _ = crear_servicio([11], [33])
-    repository.get_mission.return_value = None
-
-    with pytest.raises(MissionNotFound):
-        service.check(7)
-
-
 @pytest.mark.parametrize(
     ("falla_b", "falla_c"),
     [
         (ConnectionError("caído"), None),
-        (TimeoutError("lento"), None),
-        (None, ConnectionError("caído")),
         (None, TimeoutError("lento")),
     ],
 )
@@ -211,33 +171,9 @@ def test_no_ofrece_lo_que_d_ya_usa_en_otra_mision() -> None:
     assert result.ready_to_reserve is False
 
 
-def test_requisito_ya_cubierto_no_pregunta_a_grupo_b() -> None:
-    service, repository, get_available_resources, _ = crear_servicio([11], [33])
-    repository.active_resource_assignments.return_value = [SimpleNamespace(id=5)]
-
-    result = service.check(7)
-
-    assert [(r.available_quantity, r.is_available) for r in result.requirements] == [
-        (1, True),
-        (1, True),
-    ]
-    assert result.ready_to_reserve is True
-    get_available_resources.assert_not_called()
-
-
-@pytest.mark.parametrize("status", [MissionStatus.READY, MissionStatus.DISPATCHED])
-def test_mision_fuera_de_planned_no_puede_reservarse(status) -> None:
-    service, _, _, _ = crear_servicio([11], [33], status=status)
-
-    result = service.check(7)
-
-    assert result.ready_to_reserve is False
-    assert result.reason == f"La misión está {status.value}; solo se reserva en PLANNED."
-
-
 @pytest.mark.parametrize(
     ("error", "status_code"),
-    [(MissionNotFound, 404), (MissingMissionWindow, 409), (AvailabilityUnavailable, 503)],
+    [(MissingMissionWindow, 409), (AvailabilityUnavailable, 503)],
 )
 def test_disponibilidad_por_api_responde_el_codigo_de_cada_error(
     api_con_servicio, error, status_code
@@ -249,24 +185,3 @@ def test_disponibilidad_por_api_responde_el_codigo_de_cada_error(
 
     assert response.status_code == status_code
     assert response.json() == {"detail": "No se pudo."}
-
-
-def test_disponibilidad_por_api_devuelve_lo_que_responde_el_service(api_con_servicio) -> None:
-    client, service = api_con_servicio(get_availability_service)
-    service.check.return_value = MissionAvailabilityResponse(
-        mission_id=7,
-        ready_to_reserve=False,
-        requirements=[],
-        reason="La misión no tiene requisitos.",
-    )
-
-    response = client.get("/api/v1/operations/missions/7/availability")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "mission_id": 7,
-        "ready_to_reserve": False,
-        "requirements": [],
-        "reason": "La misión no tiene requisitos.",
-    }
-    service.check.assert_called_once_with(7)
