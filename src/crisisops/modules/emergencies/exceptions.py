@@ -45,3 +45,19 @@ class InvalidEmergencyUpdate(DomainError):
     """La actualización de la emergencia no es válida."""
     http_status = 422
     code = "invalid_emergency_update"
+
+class UnauthorizedAction(DomainError):
+    """El rol del actor no permite realizar la acción"""
+    http_status = 403
+    code = "unauthorized_action"
+
+class InvalidHistoryFilter(DomainError):
+    """Los filtros del historial no son válidos"""
+    http_status = 422
+    code = "invalid_history_filter"
+
+
+class DuplicateAffectedZone(DomainError):
+    """La zona afectada ya fue registrada en la emergencia."""
+    http_status = 409
+    code = "duplicate_affected_zone"
