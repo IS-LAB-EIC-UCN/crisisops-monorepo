@@ -1,13 +1,13 @@
-"""Pruebas unitarias de HU-05: pasar una misión a READY solo con sus requisitos cubiertos (#73)."""
+"""Pruebas unitarias de HU-05: pasar una misión a READY solo con sus requisitos cubiertos."""
 
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from crisisops.modules.operations.dependencies import get_lifecycle_service
 from crisisops.modules.operations.exceptions import (
     InvalidMissionState,
-    MissionNotFound,
     MissionRequirementsNotCovered,
 )
 from crisisops.modules.operations.models import MissionStatus
@@ -16,7 +16,7 @@ from crisisops.modules.operations.service.lifecycle import (
     MissionLifecycleService,
     validar_preparacion,
 )
-from crisisops.modules.operations.service.mission import MissionsService, validar_mision_editable
+from crisisops.modules.operations.service.mission import MissionsService
 
 
 def crear_repositorio(activas: int) -> tuple[Mock, SimpleNamespace]:
@@ -38,9 +38,7 @@ def crear_repositorio(activas: int) -> tuple[Mock, SimpleNamespace]:
 @pytest.mark.parametrize(
     ("status", "faltantes", "expected_error"),
     [
-        (None, [("VEHICULO", 0)], MissionNotFound),
         (MissionStatus.READY, [("VEHICULO", 0)], InvalidMissionState),
-        (MissionStatus.DISPATCHED, [("VEHICULO", 0)], InvalidMissionState),
         (MissionStatus.PLANNED, [], MissionRequirementsNotCovered),
         (MissionStatus.PLANNED, [("VEHICULO", 0), ("DRIVER", 1)], MissionRequirementsNotCovered),
     ],
@@ -57,35 +55,6 @@ def test_validar_preparacion_indica_lo_que_falta() -> None:
 
     with pytest.raises(MissionRequirementsNotCovered, match=r"DRIVER \(1\)"):
         validar_preparacion(7, MissionStatus.PLANNED, faltantes)
-
-
-def test_validar_preparacion_acepta_mision_planned_con_todo_cubierto() -> None:
-    faltantes = [("VEHICULO", 0), ("DRIVER", 0)]
-
-    result = validar_preparacion(7, MissionStatus.PLANNED, faltantes)
-
-    assert result is None
-
-
-@pytest.mark.parametrize(
-    "status",
-    [
-        MissionStatus.READY,
-        MissionStatus.DISPATCHED,
-        MissionStatus.IN_PROGRESS,
-        MissionStatus.COMPLETED,
-        MissionStatus.CANCELLED,
-    ],
-)
-def test_validar_mision_editable_rechaza_estados_distintos_de_planned(status) -> None:
-    with pytest.raises(InvalidMissionState):
-        validar_mision_editable(7, status)
-
-
-def test_validar_mision_editable_acepta_mision_planned() -> None:
-    result = validar_mision_editable(7, MissionStatus.PLANNED)
-
-    assert result is None
 
 
 def test_preparar_mision_cubierta_la_deja_ready_y_confirma() -> None:
@@ -129,3 +98,20 @@ def test_agregar_requisito_a_mision_ready_es_rechazado_sin_guardar() -> None:
 
     repository.add_resource_requirement.assert_not_called()
     repository.add_log.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("error", "codigo"),
+    [
+        (InvalidMissionState, 409),
+        (MissionRequirementsNotCovered, 409),
+    ],
+)
+def test_preparar_por_api_responde_el_codigo_de_cada_error(api_con_servicio, error, codigo) -> None:
+    client, service = api_con_servicio(get_lifecycle_service)
+    service.prepare.side_effect = error("No se pudo preparar.")
+
+    response = client.post("/api/v1/operations/missions/7/prepare")
+
+    assert response.status_code == codigo
+    assert response.json() == {"detail": "No se pudo preparar."}

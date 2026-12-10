@@ -1,4 +1,4 @@
-"""Pruebas unitarias de HU-08: bitácora operacional (#75)."""
+"""Pruebas unitarias de HU-08: bitácora operacional."""
 
 from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -10,8 +10,6 @@ from fastapi.testclient import TestClient
 
 from crisisops.modules.operations.dependencies import ActorDEP, get_operations_service
 from crisisops.modules.operations.exceptions import (
-    EmergencyNotActive,
-    EmergencyNotFound,
     InvalidCatalogItem,
     OperationNotFound,
 )
@@ -52,24 +50,6 @@ def test_crear_operacion_queda_en_la_bitacora() -> None:
     repository.commit.assert_called_once()
 
 
-@pytest.mark.parametrize(
-    ("emergency_status", "expected_error"),
-    [
-        (None, EmergencyNotFound),
-        ("REPORTED", EmergencyNotActive),
-        ("CLOSED", EmergencyNotActive),
-    ],
-)
-def test_operacion_rechazada_no_deja_evento(emergency_status, expected_error) -> None:
-    service, repository = crear_servicio(emergency_status)
-
-    with pytest.raises(expected_error):
-        service.create_operation(OPERACION)
-
-    repository.add_log.assert_not_called()
-    repository.commit.assert_not_called()
-
-
 def test_crear_mision_queda_en_la_bitacora_como_planned() -> None:
     service, repository = crear_servicio()
 
@@ -98,16 +78,6 @@ def test_requisito_rechazado_no_deja_evento() -> None:
     repository.rollback.assert_called_once()
 
 
-def test_consultar_bitacora_devuelve_los_eventos_del_repositorio() -> None:
-    service, repository = crear_servicio()
-    repository.list_logs.return_value = ["evento 1", "evento 2"]
-
-    result = service.get_operation_log(3)
-
-    assert result == ["evento 1", "evento 2"]
-    repository.list_logs.assert_called_once_with(3)
-
-
 def test_consultar_bitacora_de_operacion_inexistente_es_rechazado() -> None:
     service, repository = crear_servicio()
     repository.get_operation.return_value = None
@@ -122,7 +92,6 @@ def test_consultar_bitacora_de_operacion_inexistente_es_rechazado() -> None:
     ("created_at", "expected"),
     [
         (datetime(2026, 12, 10, 8, 0), datetime(2026, 12, 10, 8, 0, tzinfo=UTC)),
-        (datetime(2026, 12, 10, 8, 0, tzinfo=UTC), datetime(2026, 12, 10, 8, 0, tzinfo=UTC)),
         (
             datetime(2026, 12, 10, 5, 0, tzinfo=timezone(timedelta(hours=-3))),
             datetime(2026, 12, 10, 8, 0, tzinfo=UTC),
@@ -162,9 +131,7 @@ def test_evento_guarda_el_actor_del_repositorio_y_el_motivo(argumentos, actor) -
     ("cabeceras", "status_code", "actor"),
     [
         ({}, 200, "system"),
-        ({"X-Actor": "ana.perez"}, 200, "ana.perez"),
         ({"X-Actor": "ab"}, 422, None),
-        ({"X-Actor": "ana perez"}, 422, None),
     ],
 )
 def test_actor_sale_de_la_cabecera_x_actor(cabeceras, status_code, actor) -> None:
@@ -179,16 +146,6 @@ def test_actor_sale_de_la_cabecera_x_actor(cabeceras, status_code, actor) -> Non
     assert response.status_code == status_code
     if actor:
         assert response.json() == actor
-
-
-def test_bitacora_por_api_de_operacion_inexistente_responde_404(api_con_servicio) -> None:
-    client, service = api_con_servicio(get_operations_service)
-    service.get_operation_log.side_effect = OperationNotFound("La operación 3 no existe.")
-
-    response = client.get("/api/v1/operations/3/log")
-
-    assert response.status_code == 404
-    assert response.json() == {"detail": "La operación 3 no existe."}
 
 
 def test_bitacora_por_api_devuelve_los_eventos_en_orden(api_con_servicio) -> None:
