@@ -335,10 +335,12 @@ class EmergenciesService:
     def get_history(
         self,
         emergency_id: int,
+        actor: CurrentUser,
         action: AuditAction | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
     ) -> list[HistoryEntry]:
+        _require_role(actor, OVERVIEW_ROLES, "consultar el historial")
         self.get_or_raise(emergency_id)
 
         date_from = _as_utc(date_from)
@@ -452,7 +454,7 @@ class EmergenciesService:
         _require_role(actor, OVERVIEW_ROLES, "consultar antecedentes actuales e históricos")
         emergency = self.get_or_raise(emergency_id)
         logs = self.repo.list_audit_logs(emergency_id)
-        history = self.get_history(emergency_id, action, date_from, date_to)
+        history = self.get_history(emergency_id, actor, action, date_from, date_to)
 
         return EmergencyOverview(
             current=EmergencyRead.model_validate(emergency),
