@@ -18,6 +18,7 @@ from crisisops.modules.resources.schemas import (
     CambioEstadoOut,
     ImplementoIn,
     ImplementoOut,
+    ReservaRecursoOut,
     ResourceBaseOut,
     ResourceDetailOut,
     ResourceStatus,
@@ -86,15 +87,43 @@ class ResourcesService:
         filas = self.repository.obtener_disponibles(
             tipo=tipo_normalizado, capacidad_minima=capacidad_min
         )
-        resultado: list[ResourceDetailOut] = []
-        for recurso, vehiculo, implemento in filas:
-            if vehiculo is not None:
-                resultado.append(self._a_vehiculo_out(recurso, vehiculo))
-            elif implemento is not None:
-                resultado.append(self._a_implemento_out(recurso, implemento))
-            else:
-                resultado.append(ResourceBaseOut.model_validate(recurso))
-        return resultado
+        return [
+            self._a_detalle(recurso, vehiculo, implemento)
+            for recurso, vehiculo, implemento in filas
+        ]
+
+    def listar_recursos(
+        self,
+        estado: ResourceStatus | str | None = None,
+    ) -> list[ResourceDetailOut]:
+        estado_normalizado: str | None = None
+        if estado is not None:
+            try:
+                estado_normalizado = ResourceStatus(estado.upper()).value
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Estado de recurso inválido: '{estado}'.",
+                ) from error
+
+        filas = self.repository.obtener_por_estado(estado=estado_normalizado)
+        return [
+            self._a_detalle(recurso, vehiculo, implemento)
+            for recurso, vehiculo, implemento in filas
+        ]
+
+    @classmethod
+    def _a_detalle(
+        cls,
+        recurso: Resource,
+        vehiculo: Vehiculo | None,
+        implemento: implementos | None,
+    ) -> ResourceDetailOut:
+        if vehiculo is not None:
+            return cls._a_vehiculo_out(recurso, vehiculo)
+        if implemento is not None:
+            return cls._a_implemento_out(recurso, implemento)
+        return ResourceBaseOut.model_validate(recurso)
 
     def listar_tipos_registrados(self) -> list[ResourceType]:
         return [ResourceType(tipo) for tipo in self.repository.obtener_tipos_registrados()]
@@ -218,6 +247,42 @@ class ResourcesService:
             ancho=vehiculo.ancho,
             largo=vehiculo.largo,
             altura=vehiculo.altura,
+        )
+
+    def reservar_recurso(self, id_recurso: int) -> ReservaRecursoOut:
+        recurso = self.repository.obtener_por_id_con_bloqueo(id_recurso)
+        if not recurso:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Recurso con id {id_recurso} no encontrado.",
+            )
+
+        if recurso.estado_recurso != ResourceStatus.DISPONIBLE.value:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"El recurso {id_recurso} no está disponible para reservar "
+                    f"(estado actual: {recurso.estado_recurso})."
+                ),
+            )
+
+        estado_anterior = recurso.estado_recurso
+        try:
+            recurso_actualizado = self.repository.actualizar_estado_recurso(
+                recurso, ResourceStatus.RESERVED.value
+            )
+        except Exception as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Error interno al confirmar la reserva; operación revertida.",
+            ) from error
+
+        return ReservaRecursoOut(
+            idRecurso=recurso_actualizado.id,
+            nombreRecurso=recurso_actualizado.name,
+            estadoAnterior=estado_anterior,
+            estadoRecurso=recurso_actualizado.estado_recurso,
+            mensaje="Recurso reservado exitosamente.",
         )
 
     @staticmethod

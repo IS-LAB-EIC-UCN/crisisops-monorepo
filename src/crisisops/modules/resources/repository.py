@@ -39,6 +39,24 @@ class ResourcesRepository:
             for recurso, vehiculo, implemento in self.db.execute(query).all()
         ]
 
+    def obtener_por_estado(
+        self,
+        estado: str | None = None,
+    ) -> list[tuple[Resource, Vehiculo | None, implementos | None]]:
+        query = (
+            select(Resource, Vehiculo, implementos)
+            .outerjoin(Vehiculo, Resource.id == Vehiculo.id_recursos)
+            .outerjoin(implementos, Resource.id == implementos.id_recursos)
+        )
+
+        if estado is not None:
+            query = query.where(Resource.estado_recurso == estado)
+
+        return [
+            (recurso, vehiculo, implemento)
+            for recurso, vehiculo, implemento in self.db.execute(query).all()
+        ]
+
     def obtener_todos(self, tipo: str | None = None) -> list[Any]:
         query = select(Resource)
 
@@ -74,6 +92,25 @@ class ResourcesRepository:
 
     def obtener_vehiculo(self, id_recurso: int) -> Vehiculo | None:
         return self.db.get(Vehiculo, id_recurso)
+
+    def obtener_por_id_con_bloqueo(self, id_recurso: int) -> Resource | None:
+        stmt = (
+            select(Resource)
+            .where(Resource.id == id_recurso)
+            .with_for_update()
+        )
+        return self.db.scalar(stmt)
+
+    def actualizar_estado_recurso(self, recurso: Resource, nuevo_estado: str) -> Resource:
+        try:
+            recurso.estado_recurso = nuevo_estado
+            self.db.add(recurso)
+            self.db.commit()
+            self.db.refresh(recurso)
+            return recurso
+        except SQLAlchemyError:
+            self.db.rollback()
+            raise
 
     def obtener_tipos_registrados(self) -> list[str]:
         tipos: list[str] = []
