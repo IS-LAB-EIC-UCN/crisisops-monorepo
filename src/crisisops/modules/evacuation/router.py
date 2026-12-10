@@ -10,6 +10,7 @@ from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     AlertaAllClearOrdenActiva,
     AlertaNoEncontrada,
+    CapacidadInferiorOcupacion,
     EmergenciaNoCompatible,
     GrupoANoDisponible,
     OcupacionInconsistente,
@@ -49,6 +50,7 @@ from crisisops.modules.evacuation.repository import (
     OrdenEvacuacionRepository,
     ReasignacionRepository,
     SalidaRepository,
+    ShelterRepository,
     SituacionRepository,
 )
 from crisisops.modules.evacuation.schemas import (
@@ -72,6 +74,9 @@ from crisisops.modules.evacuation.schemas import (
     RefugioDisponibleOut,
     SalidaIn,
     SalidaOut,
+    ShelterCapacityUpdateIn,
+    ShelterCreateIn,
+    ShelterOut,
     SituacionRefugioOut,
 )
 from crisisops.modules.evacuation.service import (
@@ -85,6 +90,7 @@ from crisisops.modules.evacuation.service import (
     OrdenEvacuacionService,
     ReasignacionService,
     SalidaService,
+    ShelterService,
     SituacionService,
 )
 
@@ -619,3 +625,51 @@ def consultar_historial_auditoria(
     return [
         AuditLogRead.model_validate(entry) for entry in service.get_history(entity_type, entity_id)
     ]
+
+def get_shelter_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> ShelterService:
+    return ShelterService(ShelterRepository(db), auditoria)
+
+@router.post(
+    "/shelters",
+    response_model=ShelterOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar un nuevo refugio",
+    responses={
+        201: {"description": "Refugio registrado correctamente"},
+        422: {"description": "Datos de registro inválidos"},
+    },
+)
+def registrar_refugio(
+    datos: ShelterCreateIn,
+    service: Annotated[ShelterService, Depends(get_shelter_service)],
+) -> ShelterOut:
+    return service.registrar_refugio(datos)
+
+@router.patch(
+    "/shelters/{refugio_id}/capacity",
+    response_model=ShelterOut,
+    status_code=status.HTTP_200_OK,
+    summary="Actualizar la capacidad autorizada de un refugio",
+    responses={
+        404: {"description": "Refugio no encontrado"},
+        409: {"description": "La capacidad no puede ser inferior a la ocupación actual"},
+    },
+)
+def actualizar_capacidad_refugio(
+    refugio_id: Annotated[int, Path(gt=0, description="ID del refugio")],
+    datos: ShelterCapacityUpdateIn,
+    service: Annotated[ShelterService, Depends(get_shelter_service)],
+) -> ShelterOut:
+    try:
+        return service.actualizar_capacidad(refugio_id, datos)
+    except RefugioNoEncontrado as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(error)
+        ) from error
+    except CapacidadInferiorOcupacion as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(error)
+        ) from error
