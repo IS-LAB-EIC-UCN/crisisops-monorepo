@@ -13,11 +13,20 @@ from crisisops.modules.personnel.models import (
     PersonnelAssignment,
     Responder,
     ResponderSkill,
+    ResponderUnavailability,
     Shift,
     Skill,
 )
 
-TABLAS = [Responder, Skill, ResponderSkill, Certification, Shift, PersonnelAssignment]
+TABLAS = [
+    Responder,
+    Skill,
+    ResponderSkill,
+    Certification,
+    Shift,
+    PersonnelAssignment,
+    ResponderUnavailability,
+]
 HOY = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 INICIO = datetime(2026, 12, 10, 8, 0, tzinfo=UTC)
 FIN = datetime(2026, 12, 10, 16, 0, tzinfo=UTC)

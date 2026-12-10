@@ -16,6 +16,7 @@ def repo_con_brigadista_apto():
     repo.get_skill.return_value = Mock(requires_certification=True)
     repo.get_valid_certification.return_value = Mock()  # certificación vigente
     repo.get_overlapping_assignments.return_value = []  # sin choques
+    repo.get_unavailable_responder_ids.return_value = set()
     return repo
 
 
