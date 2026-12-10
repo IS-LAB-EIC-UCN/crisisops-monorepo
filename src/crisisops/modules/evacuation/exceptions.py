@@ -52,11 +52,46 @@ class OrdenEvacuacionNoEncontrada(DomainError):
         super().__init__(f"Orden de evacuación con id {orden_id} no encontrada.")
 
 
+class OrdenEvacuacionNoEditable(DomainError):
+    def __init__(self, orden_id: int, estado: str) -> None:
+        super().__init__(
+            f"La orden de evacuación {orden_id} está en estado {estado} y no permite "
+            "asociar zonas; debe estar en DRAFT o ISSUED."
+        )
+
+
 class OrdenEvacuacionNoActiva(DomainError):
     def __init__(self, orden_id: int, estado: str) -> None:
         super().__init__(
             f"La orden de evacuación {orden_id} está en estado {estado}; "
             "solo se registran instrucciones para órdenes ACTIVE."
+        )
+
+
+class ZonaNoAfectada(DomainError):
+    def __init__(self, emergency_id: str, zonas: list[str]) -> None:
+        zonas_texto = ", ".join(zonas)
+        super().__init__(
+            f"Las siguientes zonas no pertenecen a las zonas afectadas de la emergencia "
+            f"{emergency_id}: {zonas_texto}."
+        )
+
+
+class GrupoANoDisponible(DomainError):
+    def __init__(self, detalle: str) -> None:
+        super().__init__(detalle)
+
+
+class AlertaNoEncontrada(DomainError):
+    def __init__(self, alerta_id: int) -> None:
+        super().__init__(f"Alerta con id {alerta_id} no encontrada.")
+
+
+class AlertaAllClearOrdenActiva(DomainError):
+    def __init__(self, orden_id: int) -> None:
+        super().__init__(
+            f"No se puede emitir una alerta ALL_CLEAR porque la orden de evacuación "
+            f"{orden_id} sigue en estado ACTIVE."
         )
 
 
