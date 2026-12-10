@@ -7,6 +7,7 @@ La rama `gD/presentacion-final` es develop con la integración de B y C, más es
 | `seed_presentacion.py` | Carga en la base los datos de A, B y C que la demo necesita. Se puede correr varias veces sin duplicar nada. |
 | `probar_demo.py` | Recorre la demo entera en una base SQLite temporal y marca cada paso con OK o MAL. No toca PostgreSQL. |
 | `PASOS.md` | Este archivo. |
+| `SWAGGER.md` | Cada paso de la demo en Swagger, con el JSON para copiar y el código esperado. |
 
 Todo queda dentro de `modules/operations`, así que la rama respeta el alcance de D. No lleva PR: es solo para presentar.
 
@@ -98,7 +99,7 @@ export DATABASE_URL=postgresql+psycopg://crisisops:crisisops@localhost:5432/cris
 .venv/bin/python -m uvicorn crisisops.main:app --reload
 ```
 
-**9. Abrir Swagger** en http://localhost:8000/docs y seguir el anexo A de la guía de la defensa. En la cabecera `X-Actor` se puede poner un nombre (por ejemplo `ana.coord`) para que salga en la bitácora.
+**9. Abrir Swagger** en http://localhost:8000/docs y seguir `SWAGGER.md`, que trae cada paso con su JSON. En la cabecera `X-Actor` se puede poner un nombre (por ejemplo `ana.coord`) para que salga en la bitácora.
 
 ## Ver en la base lo que pasó
 

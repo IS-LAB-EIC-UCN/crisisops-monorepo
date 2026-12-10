@@ -69,6 +69,7 @@ def main(carpeta: str) -> int:
     paso(2, "post", V, 409, json={"emergency_id": 3, **operacion})
     paso("2b", "post", V, 409, json={"emergency_id": 2, **operacion})
     paso(3, "post", V, 422, json={"emergency_id": 99, **operacion})
+    paso(4, "get", "/api/v1/resources/disponibles?tipo=VEHICULO", 200)
 
     mision = {"name": "Abastecer agua", "priority": "HIGH", **HORARIO}
     paso(5, "post", f"{V}/1/missions", 201, json=mision)
@@ -116,6 +117,19 @@ def main(carpeta: str) -> int:
     paso("c3", "post", f"{V}/missions/3/reserve", 201)
     paso("c4", "post", f"{V}/missions/3/cancel", 200, json={})
     print("     C tras cancelar:", estado_c())
+    paso("c5", "post", f"{V}/missions/3/reserve", 409)
+    paso("c6", "get", f"{V}/1/missions?status=CANCELLED", 200)
+
+    # HU-10: liberar una asignación de una misión READY la devuelve a PLANNED.
+    paso(
+        "r1", "post", f"{V}/1/missions", 201, json={"name": "Cuarta", "priority": "LOW", **HORARIO}
+    )
+    paso("r2", "post", f"{V}/missions/4/requirements", 201, json={**RECURSO, "quantity": 1})
+    paso("r3", "post", f"{V}/missions/4/reserve", 201)
+    paso("r4", "post", f"{V}/missions/4/prepare", 200)
+    liberada = paso("r5", "post", f"{V}/missions/4/assignments/RESOURCE/2/release", 200)
+    print("     tras liberar:", liberada and liberada["status"], "| B camion 1:", estado_b(1))
+    paso("r6", "post", f"{V}/missions/4/assignments/RESOURCE/2/release", 409)
 
     print("Todo OK." if fallas == 0 else f"{fallas} paso(s) con MAL.")
     return 1 if fallas else 0
