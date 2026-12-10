@@ -11,6 +11,7 @@ from crisisops.modules.emergencies.actor import CurrentUser
 from crisisops.modules.emergencies.audit import record_audit_event
 from crisisops.modules.emergencies.enums import AuditAction, EmergencyStatus, Role
 from crisisops.modules.emergencies.exceptions import (
+    DuplicateAffectedZone,
     EmergencyNotFound,
     EmergencyValidationError,
     ExceptionActionRequiresJustification,
@@ -19,9 +20,14 @@ from crisisops.modules.emergencies.exceptions import (
     InvalidStateTransition,
     UnauthorizedAction,
 )
-from crisisops.modules.emergencies.models import Emergency, EmergencyAuditLog
+from crisisops.modules.emergencies.models import (
+    Emergency,
+    EmergencyAffectedZone,
+    EmergencyAuditLog,
+)
 from crisisops.modules.emergencies.repository import EmergenciesRepository
 from crisisops.modules.emergencies.schemas import (
+    AffectedZoneCreate,
     EmergencyCreate,
     EmergencyOverview,
     EmergencyRead,
@@ -87,6 +93,13 @@ COMPARISON_FIELDS = (
     "severity",
     "location_description",
     "date_time",
+)
+ZONE_REGISTER_ROLES = (Role.OPERATOR, Role.COORDINATOR)
+ZONE_EDITABLE_STATUSES = (
+    EmergencyStatus.REPORTED,
+    EmergencyStatus.VALIDATED,
+    EmergencyStatus.ACTIVE,
+    EmergencyStatus.CONTROLLED,
 )
 
 def _require_role(actor: CurrentUser, allowed: tuple[Role, ...], action: str) -> None:
@@ -447,3 +460,46 @@ class EmergenciesService:
             comparison=self._build_comparison(emergency, logs),
             total_events=len(logs),
         )
+
+    @_transactional
+    def add_affected_zone(
+        self,
+        emergency_id: int,
+        payload: AffectedZoneCreate,
+        actor: CurrentUser,
+    ) -> EmergencyAffectedZone:
+        _require_role(actor, ZONE_REGISTER_ROLES, "registrar zonas afectadas")
+        emergency = self.get_or_raise(emergency_id)
+
+        if emergency.status not in ZONE_EDITABLE_STATUSES:
+            raise InvalidStateTransition(
+                f"No se pueden registrar zonas afectadas en la emergencia {emergency_id}: "
+                f"su estado es {emergency.status.value}."
+            )
+
+        if self.repo.affected_zone_exists(emergency_id, payload.name):
+            raise DuplicateAffectedZone(
+                f"La zona afectada '{payload.name}' ya está registrada en la emergencia "
+                f"{emergency_id}."
+            )
+
+        zone = EmergencyAffectedZone(
+            emergency_id=emergency_id,
+            name=payload.name,
+            description=payload.description,
+        )
+        self.repo.add_affected_zone(zone)
+
+        record_audit_event(
+            self.db,
+            emergency_id=emergency_id,
+            action=AuditAction.UPDATED,
+            actor=actor.username,
+            actor_role=actor.role,
+            changes={"affected_zone": (None, zone.name)},
+        )
+        return zone
+
+    def list_affected_zones(self, emergency_id: int) -> list[EmergencyAffectedZone]:
+        self.get_or_raise(emergency_id)
+        return self.repo.list_affected_zones(emergency_id)
