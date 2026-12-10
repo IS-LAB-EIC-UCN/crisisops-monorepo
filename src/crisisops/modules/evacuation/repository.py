@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from crisisops.modules.evacuation.models import (
+    AdmissionStatus,
     Alert,
     AlertAudience,
     AlertStatus,
@@ -12,6 +13,8 @@ from crisisops.modules.evacuation.models import (
     AuditLog,
     EvacuationOrder,
     EvacuationZone,
+    EvacueeRecord,
+    FamilyGroup,
     NotificationAttempt,
     PeopleMovement,
     Shelter,
@@ -84,6 +87,17 @@ class AdmisionRepository:
     def get_refugio_bloqueado(self, refugio_id: int) -> Shelter | None:
         stmt = select(Shelter).where(Shelter.id == refugio_id).with_for_update()
         return self.db.scalars(stmt).first()
+
+    def get_evacuado(self, codigo_evacuado: str) -> EvacueeRecord | None:
+        stmt = select(EvacueeRecord).where(EvacueeRecord.evacuee_code == codigo_evacuado)
+        return self.db.scalars(stmt).first()
+
+    def tiene_admision_activa(self, codigo_evacuado: str) -> bool:
+        stmt = select(ShelterAdmission.id).where(
+            ShelterAdmission.evacuee_code == codigo_evacuado,
+            ShelterAdmission.status == AdmissionStatus.ACTIVE.value,
+        )
+        return self.db.scalars(stmt).first() is not None
 
     def guardar_admision(
         self,
@@ -360,4 +374,36 @@ class ShelterRepository:
         self.db.commit()
 
     def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class EvacueeRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_evacuee_by_code(self, code: str) -> EvacueeRecord | None:
+        stmt = select(EvacueeRecord).where(EvacueeRecord.evacuee_code == code)
+        return self.db.scalars(stmt).first()
+
+    def get_family_group(self, group_id: int) -> FamilyGroup | None:
+        return self.db.get(FamilyGroup, group_id)
+
+    def get_family_group_by_code(self, code: str) -> FamilyGroup | None:
+        stmt = select(FamilyGroup).where(FamilyGroup.family_group_code == code)
+        return self.db.scalars(stmt).first()
+
+    def save_evacuee(self, evacuee: EvacueeRecord) -> EvacueeRecord:
+        self.db.add(evacuee)
+        self.db.flush()
+        return evacuee
+
+    def save_family_group(self, group: FamilyGroup) -> FamilyGroup:
+        self.db.add(group)
+        self.db.flush()
+        return group
+
+    def commit(self) -> None:
+        self.db.commit()
+
+    def rollback(self) -> None:
         self.db.rollback()

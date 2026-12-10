@@ -12,6 +12,12 @@ from crisisops.modules.evacuation.exceptions import (
     AlertaNoEncontrada,
     CapacidadInferiorOcupacion,
     EmergenciaNoCompatible,
+    EvacueeAlreadyAdmitted,
+    EvacueeAlreadyAssigned,
+    EvacueeAlreadyExists,
+    EvacueeNotFound,
+    FamilyGroupAlreadyExists,
+    FamilyGroupNotFound,
     GrupoANoDisponible,
     OcupacionInconsistente,
     OperacionDeOtraEmergencia,
@@ -46,6 +52,7 @@ from crisisops.modules.evacuation.repository import (
     AuditRepository,
     EstadoRefugioRepository,
     EvacuationZoneRepository,
+    EvacueeRepository,
     InstruccionesRepository,
     OrdenEvacuacionRepository,
     ReasignacionRepository,
@@ -65,6 +72,11 @@ from crisisops.modules.evacuation.schemas import (
     EvacuationOrderDetailOut,
     EvacuationOut,
     EvacuationZonesIn,
+    EvacueeCreate,
+    EvacueeFamilyGroupAssign,
+    EvacueeOut,
+    FamilyGroupCreate,
+    FamilyGroupOut,
     InstruccionIn,
     InstruccionOut,
     MisionEvacuacionIn,
@@ -85,6 +97,7 @@ from crisisops.modules.evacuation.service import (
     AuditService,
     EstadoRefugioService,
     EvacuationZoneService,
+    EvacueeService,
     InstruccionesService,
     MisionEvacuacionService,
     OrdenEvacuacionService,
@@ -194,8 +207,13 @@ def get_alert_service(db: Annotated[Session, Depends(get_db)]) -> AlertService:
     response_model=AdmisionOut,
     status_code=status.HTTP_201_CREATED,
     responses={
-        404: {"description": "Refugio no encontrado"},
-        409: {"description": "El refugio no está habilitado o no tiene cupos suficientes"},
+        404: {"description": "Refugio no encontrado o evacuado no registrado"},
+        409: {
+            "description": (
+                "El evacuado ya tiene una admisión activa, o el refugio no está "
+                "habilitado o no tiene cupos suficientes"
+            )
+        },
     },
     summary="Registrar el ingreso de una persona o grupo",
 )
@@ -210,9 +228,9 @@ def registrar_admision(
             codigo_evacuado=datos.evacuee_code,
             personas=datos.people_count,
         )
-    except RefugioNoEncontrado as error:
+    except (RefugioNoEncontrado, EvacueeNotFound) as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
-    except (RefugioNoHabilitado, RefugioSinCupos) as error:
+    except (EvacueeAlreadyAdmitted, RefugioNoHabilitado, RefugioSinCupos) as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
 
 
@@ -673,3 +691,75 @@ def actualizar_capacidad_refugio(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(error)
         ) from error
+
+
+def get_evacuee_service(db: Annotated[Session, Depends(get_db)]) -> EvacueeService:
+    return EvacueeService(EvacueeRepository(db))
+
+
+@router.post(
+    "/family-groups",
+    response_model=FamilyGroupOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"description": "El código del grupo familiar ya existe"}},
+    summary="Registrar un grupo familiar",
+)
+def registrar_grupo_familiar(
+    datos: FamilyGroupCreate,
+    service: Annotated[EvacueeService, Depends(get_evacuee_service)],
+) -> FamilyGroupOut:
+    try:
+        grupo = service.registrar_grupo(datos.family_group_code)
+    except FamilyGroupAlreadyExists as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    return FamilyGroupOut.model_validate(grupo)
+
+
+@router.post(
+    "/evacuees",
+    response_model=EvacueeOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        404: {"description": "Grupo familiar no encontrado"},
+        409: {"description": "El código del evacuado ya existe"},
+    },
+    summary="Registrar una persona evacuada",
+)
+def registrar_evacuado(
+    datos: EvacueeCreate,
+    service: Annotated[EvacueeService, Depends(get_evacuee_service)],
+) -> EvacueeOut:
+    try:
+        evacuado = service.registrar_evacuado(
+            codigo=datos.evacuee_code, family_group_id=datos.family_group_id
+        )
+    except FamilyGroupNotFound as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except EvacueeAlreadyExists as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    return EvacueeOut.model_validate(evacuado)
+
+
+@router.patch(
+    "/evacuees/{evacuee_code}/family-group",
+    response_model=EvacueeOut,
+    responses={
+        404: {"description": "Evacuado o grupo familiar no encontrado"},
+        409: {"description": "El evacuado ya pertenece a otro grupo familiar"},
+    },
+    summary="Asignar un evacuado a un grupo familiar",
+)
+def asignar_evacuado_a_grupo(
+    evacuee_code: Annotated[str, Path(min_length=1, max_length=50)],
+    datos: EvacueeFamilyGroupAssign,
+    service: Annotated[EvacueeService, Depends(get_evacuee_service)],
+) -> EvacueeOut:
+    try:
+        evacuado = service.asignar_evacuado_a_grupo(
+            codigo=evacuee_code, family_group_id=datos.family_group_id
+        )
+    except (EvacueeNotFound, FamilyGroupNotFound) as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except EvacueeAlreadyAssigned as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    return EvacueeOut.model_validate(evacuado)

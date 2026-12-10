@@ -158,3 +158,33 @@ class CapacidadInferiorOcupacion(DomainError):
             f"No se puede establecer la capacidad del refugio {refugio_id} "
             f"en {capacidad}: su ocupación actual es {ocupacion}."
         )
+
+
+class EvacueeAlreadyExists(DomainError):
+    def __init__(self, code: str) -> None:
+        super().__init__(f"El código del evacuado {code} ya existe.")
+
+
+class EvacueeNotFound(DomainError):
+    def __init__(self, code: str) -> None:
+        super().__init__(f"El evacuado {code} no está registrado.")
+
+
+class EvacueeAlreadyAssigned(DomainError):
+    def __init__(self, code: str) -> None:
+        super().__init__(f"El evacuado {code} ya pertenece a otro grupo familiar.")
+
+
+class EvacueeAlreadyAdmitted(DomainError):
+    def __init__(self, code: str) -> None:
+        super().__init__(f"El evacuado {code} ya tiene una admisión activa en un refugio.")
+
+
+class FamilyGroupAlreadyExists(DomainError):
+    def __init__(self, code: str) -> None:
+        super().__init__(f"El código del grupo familiar {code} ya existe.")
+
+
+class FamilyGroupNotFound(DomainError):
+    def __init__(self, group_id: int) -> None:
+        super().__init__(f"El grupo familiar con id {group_id} no existe.")

@@ -268,3 +268,39 @@ class ShelterOut(BaseModel):
     current_occupancy: int
     status: ShelterStatus
 
+
+
+class FamilyGroupCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    family_group_code: str = Field(min_length=1, max_length=50)
+
+
+class FamilyGroupOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    family_group_code: str
+    created_at: datetime
+
+
+class EvacueeCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    evacuee_code: str = Field(min_length=1, max_length=50)
+    family_group_id: int | None = Field(default=None, gt=0)
+
+
+class EvacueeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    evacuee_code: str
+    family_group_id: int | None
+    created_at: datetime
+
+
+class EvacueeFamilyGroupAssign(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    family_group_id: int = Field(gt=0)

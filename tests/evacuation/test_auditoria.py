@@ -6,6 +6,12 @@ from crisisops.modules.evacuation.repository import AdmisionRepository
 URL_AUDITORIA = "/api/v1/evacuation/audit"
 
 
+@pytest.fixture(autouse=True)
+def evacuados_registrados(crear_evacuado):
+    for codigo in ("CIV-001", "CIV-002"):
+        crear_evacuado(codigo)
+
+
 def test_audita_cambios_de_estado_de_refugio_y_consulta_mas_reciente_primero(client, crear_refugio):
     refugio = crear_refugio(estado="OPEN")
 

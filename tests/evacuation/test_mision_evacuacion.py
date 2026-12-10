@@ -323,7 +323,11 @@ def test_integracion_operacion_inexistente_responde_404(client, escenario_real):
     assert respuesta.status_code == 404
 
 
-def test_cierre_del_escenario_con_refugios(client, db_session, escenario_real, crear_refugio):
+def test_cierre_del_escenario_con_refugios(
+    client, db_session, escenario_real, crear_refugio, crear_evacuado
+):
+    for codigo in ("FAM-001", "CIV-002", "CIV-003"):
+        crear_evacuado(codigo)
     vinculo = client.post(
         _url_mision(escenario_real["orden_id"]),
         json={"operation_id": escenario_real["operacion_id"]},

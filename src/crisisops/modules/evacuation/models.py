@@ -130,7 +130,9 @@ class ShelterAdmission(Base):
     shelter_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("shelters.id"), nullable=False, index=True
     )
-    evacuee_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    evacuee_code: Mapped[str] = mapped_column(
+        String(50), ForeignKey("evacuee_records.evacuee_code"), nullable=False, index=True
+    )
     people_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=AdmissionStatus.ACTIVE.value
@@ -233,5 +235,28 @@ class AuditLog(Base):
     previous_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
     new_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class FamilyGroup(Base):
+    __tablename__ = "family_groups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    family_group_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class EvacueeRecord(Base):
+    __tablename__ = "evacuee_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    evacuee_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    family_group_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("family_groups.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
