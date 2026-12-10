@@ -41,6 +41,35 @@ def _reload(db_session, emergency_id: int) -> Emergency | None:
     db_session.expire_all()
     return db_session.get(Emergency, emergency_id)
 
+def test_missing_fields_update_after_each_correction(client, db_session):
+    """HU-05 CA-03: completar los campos por etapas conserva el estado REPORTED."""
+    report = VALID_REPORT.copy()
+    description = report.pop("description")
+    severity = report.pop("severity")
+    emergency_id = _create_emergency(client, report)
+    url = f"{URL_CREATION}/{emergency_id}"
+
+    initial = _validate_fields(client, emergency_id)
+    assert initial.status_code == 200, initial.text
+    assert set(initial.json()["errors_fields"]) == {"description", "severity"}
+    assert initial.json()["ready_for_validation"] is False
+
+    edited = client.patch(url, json={"description": description})
+    assert edited.status_code == 200, edited.text
+    partial = _validate_fields(client, emergency_id)
+    assert partial.status_code == 200, partial.text
+    assert set(partial.json()["errors_fields"]) == {"severity"}
+    assert partial.json()["ready_for_validation"] is False
+
+    edited = client.patch(url, json={"severity": severity})
+    assert edited.status_code == 200, edited.text
+    complete = _validate_fields(client, emergency_id)
+    assert complete.status_code == 200, complete.text
+    assert complete.json()["errors_fields"] == {}
+    assert complete.json()["ready_for_validation"] is True
+    assert _reload(db_session, emergency_id).status == EmergencyStatus.REPORTED
+
+
 def test_valid_report_fields(client, db_session):
     emergency_id = _create_emergency(client, VALID_REPORT)
 

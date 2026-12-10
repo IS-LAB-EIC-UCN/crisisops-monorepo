@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
@@ -14,8 +15,12 @@ from crisisops.modules.evacuation.exceptions import (
     FamilyGroupAlreadyExists,
     FamilyGroupNotFound,
     OcupacionInconsistente,
+    OperacionDeOtraEmergencia,
+    OperacionesNoDisponible,
+    OperacionNoEncontrada,
     OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEncontrada,
+    OrdenYaTieneMision,
     ReasignacionMismoRefugio,
     RefugioNoEncontrado,
     RefugioNoHabilitado,
@@ -26,13 +31,16 @@ from crisisops.modules.evacuation.exceptions import (
 )
 from crisisops.modules.evacuation.integrations import (
     CurrentUser,
+    crear_mision_evacuacion,
     get_current_user,
+    obtener_emergencia_de_operacion,
     obtener_estado_emergencia,
 )
 from crisisops.modules.evacuation.models import EvacuationStatus
 from crisisops.modules.evacuation.notifications import BandejaInterna, CanalNotificacion
 from crisisops.modules.evacuation.repository import (
     AdmisionRepository,
+    AuditRepository,
     EstadoRefugioRepository,
     EvacueeRepository,
     InstruccionesRepository,
@@ -44,6 +52,7 @@ from crisisops.modules.evacuation.repository import (
 from crisisops.modules.evacuation.schemas import (
     AdmisionIn,
     AdmisionOut,
+    AuditLogRead,
     EstadoRefugioIn,
     EstadoRefugioOut,
     EvacuationIn,
@@ -55,6 +64,8 @@ from crisisops.modules.evacuation.schemas import (
     FamilyGroupOut,
     InstruccionIn,
     InstruccionOut,
+    MisionEvacuacionIn,
+    MisionEvacuacionOut,
     ReasignacionIn,
     ReasignacionOut,
     RefugioDisponibleOut,
@@ -64,9 +75,11 @@ from crisisops.modules.evacuation.schemas import (
 )
 from crisisops.modules.evacuation.service import (
     AdmisionService,
+    AuditService,
     EstadoRefugioService,
     EvacueeService,
     InstruccionesService,
+    MisionEvacuacionService,
     OrdenEvacuacionService,
     ReasignacionService,
     SalidaService,
@@ -118,16 +131,32 @@ def health_check() -> dict:
     return {"status": "ok"}
 
 
-def get_salida_service(db: Annotated[Session, Depends(get_db)]) -> SalidaService:
-    return SalidaService(SalidaRepository(db))
+def get_audit_service(db: Annotated[Session, Depends(get_db)]) -> AuditService:
+    return AuditService(AuditRepository(db))
 
 
-def get_admision_service(db: Annotated[Session, Depends(get_db)]) -> AdmisionService:
-    return AdmisionService(AdmisionRepository(db))
+AuditServiceDEP = Annotated[AuditService, Depends(get_audit_service)]
 
 
-def get_estado_refugio_service(db: Annotated[Session, Depends(get_db)]) -> EstadoRefugioService:
-    return EstadoRefugioService(EstadoRefugioRepository(db))
+def get_salida_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> SalidaService:
+    return SalidaService(SalidaRepository(db), auditoria)
+
+
+def get_admision_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> AdmisionService:
+    return AdmisionService(AdmisionRepository(db), auditoria)
+
+
+def get_estado_refugio_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> EstadoRefugioService:
+    return EstadoRefugioService(EstadoRefugioRepository(db), auditoria)
 
 
 @router.post(
@@ -258,8 +287,11 @@ def consultar_instrucciones(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
 
 
-def get_reasignacion_service(db: Annotated[Session, Depends(get_db)]) -> ReasignacionService:
-    return ReasignacionService(ReasignacionRepository(db))
+def get_reasignacion_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> ReasignacionService:
+    return ReasignacionService(ReasignacionRepository(db), auditoria)
 
 
 @router.get(
@@ -309,10 +341,14 @@ def reasignar_admision(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
 
 
-def get_orden_service(db: Annotated[Session, Depends(get_db)]) -> OrdenEvacuacionService:
+def get_orden_service(
+    db: Annotated[Session, Depends(get_db)],
+    auditoria: AuditServiceDEP,
+) -> OrdenEvacuacionService:
     return OrdenEvacuacionService(
         OrdenEvacuacionRepository(db),
         lambda emergency_id: obtener_estado_emergencia(db, emergency_id),
+        auditoria,
     )
 
 
@@ -482,3 +518,61 @@ def asignar_evacuado_a_grupo(
     except EvacueeAlreadyAssigned as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
     return EvacueeOut.model_validate(evacuado)
+def get_mision_evacuacion_service(
+    db: Annotated[Session, Depends(get_db)],
+) -> MisionEvacuacionService:
+    return MisionEvacuacionService(
+        OrdenEvacuacionRepository(db),
+        partial(obtener_emergencia_de_operacion, db),
+        partial(crear_mision_evacuacion, db),
+    )
+
+
+@router.post(
+    "/evacuations/{orden_id}/mission",
+    response_model=MisionEvacuacionOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Solicitar una misión de evacuación al módulo de Operaciones (HU-08)",
+    responses={
+        403: {"description": "Rol no autorizado"},
+        404: {"description": "Orden de evacuación u operación no encontrada"},
+        409: {
+            "description": (
+                "La orden no está ACTIVE, ya tiene una misión o la operación "
+                "pertenece a otra emergencia"
+            )
+        },
+        503: {"description": "El módulo de Operaciones no está disponible"},
+    },
+)
+def solicitar_mision_evacuacion(
+    orden_id: OrdenIdPath,
+    datos: MisionEvacuacionIn,
+    service: Annotated[MisionEvacuacionService, Depends(get_mision_evacuacion_service)],
+    actor: ActorDEP,
+) -> MisionEvacuacionOut:
+    try:
+        return service.solicitar_mision(orden_id, datos.operation_id, datos.priority, actor)
+    except RolNoAutorizado as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except (OrdenEvacuacionNoEncontrada, OperacionNoEncontrada) as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except (OrdenEvacuacionNoActiva, OrdenYaTieneMision, OperacionDeOtraEmergencia) as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except OperacionesNoDisponible as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
+        ) from error
+@router.get(
+    "/audit/{entity_type}/{entity_id}",
+    response_model=list[AuditLogRead],
+    summary="Consultar el historial de auditoría de una entidad",
+)
+def consultar_historial_auditoria(
+    entity_type: Annotated[str, Path(min_length=1, max_length=50, pattern=r"^[a-z][a-z0-9_]*$")],
+    entity_id: Annotated[str, Path(min_length=1, max_length=100)],
+    service: AuditServiceDEP,
+) -> list[AuditLogRead]:
+    return [
+        AuditLogRead.model_validate(entry) for entry in service.get_history(entity_type, entity_id)
+    ]

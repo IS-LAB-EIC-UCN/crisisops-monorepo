@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -9,6 +9,7 @@ from crisisops.modules.evacuation.models import (
     NotificationStatus,
     ShelterStatus,
 )
+from crisisops.shared.enums import Priority
 
 
 class EvacuationIn(BaseModel):
@@ -23,6 +24,7 @@ class EvacuationOut(BaseModel):
     emergency_id: str
     status: EvacuationStatus
     people_in_motion: int
+    mission_id: int | None = None
 
 
 class MovimientoPersonasOut(BaseModel):
@@ -178,3 +180,27 @@ class EvacueeFamilyGroupAssign(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     family_group_id: int = Field(gt=0)
+class MisionEvacuacionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: int = Field(gt=0, description="ID de la operación del Grupo D.")
+    priority: Priority = Field(
+        default=Priority.HIGH, description="Prioridad de la misión de evacuación."
+    )
+
+
+class MisionEvacuacionOut(BaseModel):
+    orden_id: int
+    mission_id: int
+    operation_id: int
+class AuditLogRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    entity_type: str
+    entity_id: str
+    event_type: str
+    actor: str
+    previous_value: Any | None
+    new_value: Any | None
+    occurred_at: datetime

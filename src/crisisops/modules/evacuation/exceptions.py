@@ -117,3 +117,30 @@ class FamilyGroupAlreadyExists(DomainError):
 class FamilyGroupNotFound(DomainError):
     def __init__(self, group_id: int) -> None:
         super().__init__(f"El grupo familiar con id {group_id} no existe.")
+class OperacionNoEncontrada(DomainError):
+    def __init__(self, operation_id: int) -> None:
+        super().__init__(f"La operación {operation_id} no existe en el módulo de Operaciones.")
+
+
+class OperacionDeOtraEmergencia(DomainError):
+    def __init__(
+        self, operation_id: int, emergency_id_operacion: int, emergency_id_orden: str
+    ) -> None:
+        super().__init__(
+            f"La operación {operation_id} pertenece a la emergencia {emergency_id_operacion}, "
+            f"pero la orden de evacuación es de la emergencia {emergency_id_orden}."
+        )
+
+
+class OrdenYaTieneMision(DomainError):
+    def __init__(self, orden_id: int, mission_id: int) -> None:
+        super().__init__(
+            f"La orden de evacuación {orden_id} ya está vinculada a la misión {mission_id}."
+        )
+
+
+class OperacionesNoDisponible(DomainError):
+    def __init__(self, operation_id: int) -> None:
+        super().__init__(
+            f"No se pudo contactar al módulo de Operaciones para la operación {operation_id}."
+        )
