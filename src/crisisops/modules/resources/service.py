@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from datetime import date
+from functools import partial
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -9,6 +11,7 @@ from crisisops.modules.resources.exceptions import (
     RecursoNoEncontrado,
     TransicionNoPermitida,
 )
+from crisisops.modules.resources.integrations import validar_certificacion_en_grupo_c
 from crisisops.modules.resources.models import Resource, Vehiculo, implementos
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import (
@@ -19,6 +22,8 @@ from crisisops.modules.resources.schemas import (
     ResourceDetailOut,
     ResourceStatus,
     ResourceType,
+    ValidacionCertificacionIn,
+    ValidacionCertificacionOut,
     VehiculoIn,
     VehiculoOut,
 )
@@ -55,8 +60,13 @@ TRANSICIONES = {
 
 class ResourcesService:
 
-    def __init__(self, repository: ResourcesRepository) -> None:
+    def __init__(
+        self,
+        repository: ResourcesRepository,
+        validador_personal: Callable[[int, str], None] | None = None,
+    ) -> None:
         self.repository = repository
+        self._validador_personal = validador_personal
 
     def listar_recursos_disponibles(
         self,
@@ -123,6 +133,21 @@ class ResourcesService:
         self.repository.guardar_recurso(recurso, implemento)
 
         return self._a_implemento_out(recurso, implemento)
+
+    def validar_certificacion_operador(
+        self, datos: ValidacionCertificacionIn
+    ) -> ValidacionCertificacionOut:
+        validador = self._validador_personal or partial(
+            validar_certificacion_en_grupo_c, self.repository.db
+        )
+        validador(datos.responder_id, datos.skill_code)
+
+        return ValidacionCertificacionOut(
+            valido=True,
+            responder_id=datos.responder_id,
+            skill_code=datos.skill_code,
+            mensaje="Certificación válida.",
+        )
 
     @staticmethod
     def _a_implemento_out(recurso: Resource, implemento: implementos) -> ImplementoOut:
