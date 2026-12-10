@@ -90,14 +90,6 @@ class RecursoBaseIn(BaseModel):
 
 ResourceDetailOut = ImplementoOut | VehiculoOut | ResourceBaseOut
 
-#-----HU10----
-
-class CambioEstadoOut(BaseModel):
-    idRecurso: int
-    nombreRecurso: str
-    estadoAnterior: str
-    estadoActual: str
-
 class ValidacionCertificacionIn(BaseModel):
     responder_id: int = Field(gt=0, description="ID del operador a validar")
     skill_code: str = Field(

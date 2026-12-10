@@ -1,9 +1,9 @@
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from crisisops.modules.resources.exceptions import TransicionNoPermitida
-from crisisops.modules.resources.models import Resource, implementos
+from crisisops.modules.resources.models import Resource, historial_mantenimiento, implementos
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import ResourceStatus
 from crisisops.modules.resources.service import TRANSICIONES, ResourcesService
@@ -197,6 +197,29 @@ def test_liberar_con_mantenimiento(client, db_session, estado):
     assert response.json()["estadoAnterior"] == estado
     assert response.json()["estadoActual"] == "EN MANTENIMIENTO"
     assert estado_en_bd(db_session, id_recurso) == "EN MANTENIMIENTO"
+    historial = db_session.scalars(select(historial_mantenimiento)).all()
+    assert len(historial) == 1
+    assert historial[0].descripcion == "liberar a mantenimiento"
+
+def test_mantenimiento_registra_envio_y_retorno(client, db_session):
+    id_recurso = registrar(client)
+
+    enviado = client.post(f"{URL}/{id_recurso}/mantenimiento")
+
+    assert enviado.status_code == 200
+    assert enviado.json()["estadoAnterior"] == "DISPONIBLE"
+    assert enviado.json()["estadoActual"] == "EN MANTENIMIENTO"
+
+    retornado = client.post(f"{URL}/{id_recurso}/retorno-servicio")
+
+    assert retornado.status_code == 200
+    assert retornado.json()["estadoAnterior"] == "EN MANTENIMIENTO"
+    assert retornado.json()["estadoActual"] == "DISPONIBLE"
+    historial = db_session.scalars(select(historial_mantenimiento)).all()
+    assert [evento.descripcion for evento in historial] == [
+        "enviar a mantenimiento",
+        "retornar a servicio",
+    ]
 
 @pytest.mark.parametrize("cuerpo", [{"requiereMantenimiento": False}, {}])
 def test_liberar_sin_mantenimiento(client, db_session, cuerpo):

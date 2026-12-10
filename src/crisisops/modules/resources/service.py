@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Callable
 from datetime import date
 from functools import partial
@@ -19,8 +18,6 @@ from crisisops.modules.resources.schemas import (
     CambioEstadoOut,
     ImplementoIn,
     ImplementoOut,
-    ResourceStatus,
-)
     ResourceBaseOut,
     ResourceDetailOut,
     ResourceStatus,
@@ -59,8 +56,6 @@ TRANSICIONES = {
     "enviar a mantenimiento": ({ResourceStatus.DISPONIBLE}, ResourceStatus.EN_MANTENIMIENTO),
     "retornar a servicio": ({ResourceStatus.EN_MANTENIMIENTO}, ResourceStatus.DISPONIBLE),
 }
-
-logger = logging.getLogger(__name__)
 
 class ResourcesService:
 
@@ -172,48 +167,11 @@ class ResourcesService:
 
     #------ HU10 --------
     def enviar_a_mantenimiento(self, id_recurso: int) -> CambioEstadoOut:
-        return self._cambiar_estado(
-            id_recurso,
-            desde=ResourceStatus.DISPONIBLE,
-            hacia=ResourceStatus.EN_MANTENIMIENTO,
-            accion="enviar a mantenimiento",
-        )
+        return self._cambiar_estado(id_recurso, "enviar a mantenimiento")
 
     def retornar_a_servicio(self, id_recurso: int) -> CambioEstadoOut:
-        return self._cambiar_estado(
-            id_recurso,
-            desde=ResourceStatus.EN_MANTENIMIENTO,
-            hacia=ResourceStatus.DISPONIBLE,
-            accion="retornar a servicio",
-        )
+        return self._cambiar_estado(id_recurso, "retornar a servicio")
 
-    def _cambiar_estado(
-        self, id_recurso: int, desde: ResourceStatus, hacia: ResourceStatus, accion: str
-    ) -> CambioEstadoOut:
-        if not self.repository.cambiar_estado(
-            id_recurso, desde.value, hacia.value, descripcion=accion
-        ):
-            recurso = self.repository.obtener_por_id(id_recurso)
-            if recurso is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Recurso con id {id_recurso} no encontrado.",
-                )
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    f"No se puede {accion}: el recurso está en estado "
-                    f"'{recurso.estado_recurso}' y debe estar en '{desde.value}'."
-                ),
-            )
-        recurso = self.repository.obtener_por_id(id_recurso)
-        logger.info("Recurso %s: %s -> %s", id_recurso, desde.value, hacia.value)
-        return CambioEstadoOut(
-            idRecurso=recurso.id,
-            nombreRecurso=recurso.name,
-            estadoAnterior=desde.value,
-            estadoActual=hacia.value,
-        )
     def registrar_vehiculo(self, datos: VehiculoIn) -> VehiculoOut:
         self._validar_estado_inicial(datos.estadoRecurso)
         if self.repository.existe_patente(datos.patente):
@@ -303,7 +261,20 @@ class ResourcesService:
         estado_anterior = recurso.estado_recurso
         estado_nuevo = self.validar_transicion(estado_anterior, accion)
 
-        if not self.repository.cambiar_estado(id_recurso, estado_anterior, estado_nuevo.value):
+        if accion in {
+            "enviar a mantenimiento",
+            "retornar a servicio",
+            "liberar a mantenimiento",
+        }:
+            cambio_guardado = self.repository.cambiar_estado(
+                id_recurso, estado_anterior, estado_nuevo.value, descripcion=accion
+            )
+        else:
+            cambio_guardado = self.repository.cambiar_estado(
+                id_recurso, estado_anterior, estado_nuevo.value
+            )
+
+        if not cambio_guardado:
             # Otra petición cambió el estado entre la lectura y la actualización.
             recurso = self.repository.obtener_por_id(id_recurso)
             if not recurso:

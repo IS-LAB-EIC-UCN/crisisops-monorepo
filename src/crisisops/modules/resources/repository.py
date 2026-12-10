@@ -1,8 +1,4 @@
-from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
-
-from sqlalchemy import select, update
 from typing import Any
 
 from sqlalchemy import select, update
@@ -81,7 +77,11 @@ class ResourcesRepository:
     
     #def de cambio de estado de recurso
     def cambiar_estado(
-        self, id_recurso: int, desde: str, hacia: str, descripcion: str
+        self,
+        id_recurso: int,
+        desde: str,
+        hacia: str,
+        descripcion: str | None = None,
     ) -> bool:
         try:
             resultado = self.db.execute(
@@ -93,17 +93,18 @@ class ResourcesRepository:
                 self.db.rollback()
                 return False
 
-            self.db.add(
-                historial_mantenimiento(
-                    id_recursos=id_recurso,
-                    estado_anterior=desde,
-                    estado_nuevo=hacia,
-                    fecha_mantenimiento=datetime.now(UTC),
-                    descripcion=descripcion,
+            if descripcion is not None:
+                self.db.add(
+                    historial_mantenimiento(
+                        id_recursos=id_recurso,
+                        estado_anterior=desde,
+                        estado_nuevo=hacia,
+                        fecha_mantenimiento=datetime.now(UTC),
+                        descripcion=descripcion,
+                    )
                 )
-            )
             self.db.commit()
-        except Exception:
+        except SQLAlchemyError:
             self.db.rollback()
             raise
         return True
@@ -125,21 +126,3 @@ class ResourcesRepository:
     def existe_patente(self, patente: str) -> bool:
         consulta = select(Vehiculo.id_recursos).where(Vehiculo.patente == patente)
         return self.db.scalar(consulta) is not None
-
-    def cambiar_estado(self, id_recurso: int, desde: str, hacia: str) -> bool:
-        # Solo actualiza si el recurso sigue en el estado leído; si otra petición
-        # lo cambió antes, no se toca nada y se devuelve False.
-        try:
-            resultado = self.db.execute(
-                update(Resource)
-                .where(Resource.id == id_recurso, Resource.estado_recurso == desde)
-                .values(estado_recurso=hacia)
-            )
-            if resultado.rowcount != 1:
-                self.db.rollback()
-                return False
-            self.db.commit()
-        except SQLAlchemyError:
-            self.db.rollback()
-            raise
-        return True

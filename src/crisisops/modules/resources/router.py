@@ -9,10 +9,6 @@ from crisisops.core.exceptions import DomainError
 from crisisops.modules.resources.integrations import validar_certificacion_en_grupo_c
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import (
-    CambioEstadoOut,
-    ImplementoIn,
-    ImplementoOut,
-    ResourceDetailOut,
     ENTERO_MAXIMO_BD,
     CambioEstadoOut,
     ImplementoOut,
@@ -183,9 +179,10 @@ def liberar_recurso(
     try:
         return service.liberar(id, requiere_mantenimiento)
     except DomainError as error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+        raise _error_http(error) from error
 
-# -------HU10-------
+
+# ------- HU-10 -------
 @router.post(
     "/{id}/mantenimiento",
     response_model=CambioEstadoOut,
@@ -194,8 +191,14 @@ def liberar_recurso(
                409: {"description": "El recurso no está disponible"}},
     summary="Enviar un recurso a mantenimiento",
 )
-def enviar_a_mantenimiento(id: int, service: ServiceDEP) -> CambioEstadoOut:
-    return service.enviar_a_mantenimiento(id)
+def enviar_a_mantenimiento(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> CambioEstadoOut:
+    try:
+        return service.enviar_a_mantenimiento(id)
+    except DomainError as error:
+        raise _error_http(error) from error
 
 
 @router.post(
@@ -206,6 +209,11 @@ def enviar_a_mantenimiento(id: int, service: ServiceDEP) -> CambioEstadoOut:
                409: {"description": "El recurso no está en mantenimiento"}},
     summary="Retornar un recurso de mantenimiento a servicio",
 )
-def retornar_a_servicio(id: int, service: ServiceDEP) -> CambioEstadoOut:
-    return service.retornar_a_servicio(id)
+def retornar_a_servicio(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> CambioEstadoOut:
+    try:
+        return service.retornar_a_servicio(id)
+    except DomainError as error:
         raise _error_http(error) from error
