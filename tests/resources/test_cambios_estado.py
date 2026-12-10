@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
-from crisisops.modules.resources.exceptions import TransicionNoPermitida
+from crisisops.modules.resources.exceptions import RecursoNoEncontrado, TransicionNoPermitida
 from crisisops.modules.resources.models import Resource, implementos
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import ResourceStatus
@@ -286,6 +286,43 @@ def test_liberar_cuerpo_invalido(client, db_session, cuerpo):
 
     assert response.status_code == 422
     assert estado_en_bd(db_session, id_recurso) == "RESERVED"
+
+def test_deshacer_despliegue(client, db_session):
+    # Operaciones revierte un despliegue cuando su despacho falla: el recurso vuelve a reservado
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, "DEPLOYED")
+
+    cambio = ResourcesService(ResourcesRepository(db_session)).deshacer_despliegue(id_recurso)
+
+    assert cambio.estadoAnterior == "DEPLOYED"
+    assert cambio.estadoActual == "RESERVED"
+    assert estado_en_bd(db_session, id_recurso) == "RESERVED"
+
+@pytest.mark.parametrize(
+    "estado", ["DISPONIBLE", "RESERVED", "EN MANTENIMIENTO", "OUT_OF_SERVICE"]
+)
+def test_deshacer_despliegue_no_desplegado(client, db_session, estado):
+    # Si el recurso no está desplegado responde 409 indicando el estado actual y no cambia
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, estado)
+
+    with pytest.raises(TransicionNoPermitida) as error:
+        ResourcesService(ResourcesRepository(db_session)).deshacer_despliegue(id_recurso)
+
+    assert error.value.status_code == 409
+    assert estado in str(error.value)
+    assert estado_en_bd(db_session, id_recurso) == estado
+
+def test_deshacer_despliegue_recurso_inexistente(db_session):
+    # Si el recurso no existe responde 404 e indica el id
+
+    with pytest.raises(RecursoNoEncontrado) as error:
+        ResourcesService(ResourcesRepository(db_session)).deshacer_despliegue(999)
+
+    assert error.value.status_code == 404
+    assert "999" in str(error.value)
 
 @pytest.mark.parametrize("estado", ["EN MANTENIMIENTO", "OUT_OF_SERVICE"])
 @pytest.mark.parametrize("accion", ["reservar", "desplegar"])
