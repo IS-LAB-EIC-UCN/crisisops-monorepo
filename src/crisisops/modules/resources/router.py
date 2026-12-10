@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
@@ -5,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
 from crisisops.core.exceptions import DomainError
+from crisisops.modules.resources.integrations import validar_certificacion_en_grupo_c
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import (
     ENTERO_MAXIMO_BD,
@@ -13,6 +15,8 @@ from crisisops.modules.resources.schemas import (
     RecursoIn,
     ResourceDetailOut,
     ResourceType,
+    ValidacionCertificacionIn,
+    ValidacionCertificacionOut,
     VehiculoOut,
 )
 from crisisops.modules.resources.service import ResourcesService
@@ -22,7 +26,11 @@ router = APIRouter(prefix="/resources", tags=["Grupo B - Recursos y equipamiento
 
 def obtener_servicio_recursos(db: Annotated[Session, Depends(get_db)]) -> ResourcesService:
     repository = ResourcesRepository(db)
-    return ResourcesService(repository)
+    return ResourcesService(
+        repository,
+        validador_personal=partial(validar_certificacion_en_grupo_c, db),
+    )
+
 
 ServiceDEP = Annotated[ResourcesService, Depends(obtener_servicio_recursos)]
 
@@ -60,6 +68,21 @@ def get_recursos_disponibles(
     return service.listar_recursos_disponibles(tipo=tipo, capacidad_min=capacidad)
 
 
+# GET /resources/tipos
+@router.get(
+    "/tipos",
+    response_model=list[ResourceType],
+    status_code=status.HTTP_200_OK,
+    summary="Listar los tipos de recurso registrados en el sistema",
+    description=(
+        "Devuelve la lista sin repetidos de los tipos de recurso (`IMPLEMENTO`, `VEHICULO`) "
+        "que tienen al menos un recurso registrado. Si no hay recursos, retorna una lista vacía."
+    ),
+)
+def get_tipos_recursos(service: ServiceDEP) -> list[ResourceType]:
+    return service.listar_tipos_registrados()
+
+
 # GET /resources/{id}
 @router.get(
     "/{id}",
@@ -77,6 +100,7 @@ def get_recurso_por_id(
     except DomainError as error:
         raise _error_http(error) from error
 
+
 # POST /resources
 @router.post(
     "",
@@ -93,6 +117,25 @@ def registrar_recurso(datos: RecursoIn, service: ServiceDEP) -> ImplementoOut | 
         return service.registrar_recurso(datos)
     except DomainError as error:
         raise _error_http(error) from error
+
+
+# POST /resources/validacion
+@router.post(
+    "/validacion",
+    response_model=ValidacionCertificacionOut,
+    status_code=status.HTTP_200_OK,
+    responses={400: {"description": "Operador sin certificación válida"}},
+    summary="Validar si un operador cuenta con certificación vigente para una habilidad",
+)
+def validar_certificacion(
+    datos: ValidacionCertificacionIn,
+    service: ServiceDEP,
+) -> ValidacionCertificacionOut:
+    try:
+        return service.validar_certificacion_operador(datos)
+    except DomainError as error:
+        raise _error_http(error) from error
+
 
 # POST /resources/{id}/desplegar
 @router.post(

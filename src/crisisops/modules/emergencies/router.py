@@ -13,6 +13,8 @@ from crisisops.modules.emergencies.actor import CurrentUser, get_current_user
 from crisisops.modules.emergencies.enums import AuditAction
 from crisisops.modules.emergencies.exceptions import DomainError, EmergencyValidationError
 from crisisops.modules.emergencies.schemas import (
+    AffectedZoneCreate,
+    AffectedZoneRead,
     AuditLogRead,
     EmergencyCreate,
     EmergencyOverview,
@@ -205,11 +207,12 @@ def get_emergency_audit(
 def get_emergency_history(
     emergency_id: int,
     db: Annotated[Session, Depends(get_db)],
+    user: Annotated[CurrentUser, Depends(get_current_user)],
     action: AuditAction | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
 ) -> list[HistoryEntry]:
-    return EmergenciesService(db).get_history(emergency_id, action, date_from,
+    return EmergenciesService(db).get_history(emergency_id, user, action, date_from,
     date_to)
 
 
@@ -240,3 +243,38 @@ def get_emergency_overview(
         date_from,
         date_to,
     )
+
+
+@router.post(
+    "/{emergency_id}/zones",
+    response_model=AffectedZoneRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar una zona afectada en una emergencia",
+    description=(
+        "Asocia una zona afectada a una emergencia activa o en evaluación, "
+        "evita duplicados por nombre en la misma emergencia y registra auditoría."
+    ),
+)
+def add_affected_zone(
+    emergency_id: int,
+    payload: AffectedZoneCreate,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> AffectedZoneRead:
+    zone = EmergenciesService(db).add_affected_zone(emergency_id, payload, user)
+    return AffectedZoneRead.model_validate(zone)
+
+
+@router.get(
+    "/{emergency_id}/zones",
+    response_model=list[AffectedZoneRead],
+    status_code=status.HTTP_200_OK,
+    summary="Consultar las zonas afectadas de una emergencia",
+    description="Lista en orden cronológico todas las zonas afectadas registradas.",
+)
+def list_affected_zones(
+    emergency_id: int,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[AffectedZoneRead]:
+    zones = EmergenciesService(db).list_affected_zones(emergency_id)
+    return [AffectedZoneRead.model_validate(zone) for zone in zones]

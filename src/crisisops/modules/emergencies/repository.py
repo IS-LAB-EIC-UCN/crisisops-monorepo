@@ -1,7 +1,11 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from crisisops.modules.emergencies.models import Emergency, EmergencyAuditLog
+from crisisops.modules.emergencies.models import (
+    Emergency,
+    EmergencyAffectedZone,
+    EmergencyAuditLog,
+)
 from crisisops.modules.emergencies.schemas import EmergencyCreate
 
 
@@ -44,4 +48,23 @@ class EmergenciesRepository:
             .order_by(EmergencyAuditLog.occurred_at, EmergencyAuditLog.id )
         )
         return list(self.db.scalars(statement))
-    
+
+    def add_affected_zone(self, zone: EmergencyAffectedZone) -> EmergencyAffectedZone:
+        self.db.add(zone)
+        self.db.flush()
+        return zone
+
+    def list_affected_zones(self, emergency_id: int) -> list[EmergencyAffectedZone]:
+        statement = (
+            select(EmergencyAffectedZone)
+            .where(EmergencyAffectedZone.emergency_id == emergency_id)
+            .order_by(EmergencyAffectedZone.created_at, EmergencyAffectedZone.id)
+        )
+        return list(self.db.scalars(statement))
+
+    def affected_zone_exists(self, emergency_id: int, name: str) -> bool:
+        normalized = name.lower()
+        return any(
+            zone.name.lower() == normalized
+            for zone in self.list_affected_zones(emergency_id)
+        )
