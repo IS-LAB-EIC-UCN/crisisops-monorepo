@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.personnel.models import (
+    AssignmentStatus,
     Certification,
     CertificationStatus,
     MobilizationNotification,
@@ -124,6 +125,32 @@ class PersonnelService:
         )
 
         return self.repository.create_assignment(assignment)
+
+    def change_assignment_status(
+        self, assignment_id: int, status: AssignmentStatus | str
+    ) -> PersonnelAssignment:
+        try:
+            new_status = AssignmentStatus(str(status).strip().upper())
+        except ValueError as e:
+            raise DomainError(
+                f"Estado de asignación inválido: {status}. "
+                "Use RESERVED, ACTIVE, COMPLETED o CANCELLED."
+            ) from e
+        assignment = self.repository.get_assignment(assignment_id)
+        if assignment is None:
+            raise PersonnelNotFoundError(f"No existe la asignación {assignment_id}.")
+        reactivates = assignment.status in (
+            AssignmentStatus.COMPLETED,
+            AssignmentStatus.CANCELLED,
+        ) and new_status in (AssignmentStatus.RESERVED, AssignmentStatus.ACTIVE)
+        if reactivates:
+            self._assert_no_overlap(
+                assignment.responder_id,
+                assignment.start_at,
+                assignment.end_at,
+                exclude_assignment_id=assignment.id,
+            )
+        return self.repository.change_assignment_status(assignment_id, new_status)
     #------H06 (T6.1)--------
     def register_responder_skill(
         self, responder_id: int, skill_code: str
