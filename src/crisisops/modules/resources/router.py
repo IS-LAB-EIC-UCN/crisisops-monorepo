@@ -221,7 +221,7 @@ def liberar_recurso(
         raise _error_http(error) from error
 
 
-# ------- HU-10 -------
+# POST /resources/{id}/mantenimiento
 @router.post(
     "/{id}/mantenimiento",
     response_model=CambioEstadoOut,
@@ -242,6 +242,7 @@ def enviar_a_mantenimiento(
         raise _error_http(error) from error
 
 
+# POST /resources/{id}/retorno-servicio
 @router.post(
     "/{id}/retorno-servicio",
     response_model=CambioEstadoOut,

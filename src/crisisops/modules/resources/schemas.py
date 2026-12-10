@@ -88,25 +88,6 @@ class RecursoBaseIn(BaseModel):
     peso: float = Field(gt=0)
 
 
-ResourceDetailOut = ImplementoOut | VehiculoOut | ResourceBaseOut
-
-
-class ValidacionCertificacionIn(BaseModel):
-    responder_id: int = Field(gt=0, description="ID del operador a validar")
-    skill_code: str = Field(
-        min_length=1,
-        max_length=50,
-        description="Código de la habilidad requerida",
-    )
-
-
-class ValidacionCertificacionOut(BaseModel):
-    valido: bool
-    responder_id: int
-    skill_code: str
-    mensaje: str
-
-
 class ImplementoIn(RecursoBaseIn):
     tipoRecurso: Literal["IMPLEMENTO"]
     tipoImplemento: TextoObligatorio
@@ -157,6 +138,25 @@ class VehiculoIn(RecursoBaseIn):
 
 
 RecursoIn = Annotated[ImplementoIn | VehiculoIn, Field(discriminator="tipoRecurso")]
+ResourceDetailOut = ImplementoOut | VehiculoOut | ResourceBaseOut
+
+
+class ValidacionCertificacionIn(BaseModel):
+    responder_id: int = Field(gt=0, description="ID del operador a validar")
+    skill_code: str = Field(
+        min_length=1,
+        max_length=50,
+        description="Código de la habilidad requerida",
+    )
+
+
+class ValidacionCertificacionOut(BaseModel):
+    valido: bool
+    responder_id: int
+    skill_code: str
+    mensaje: str
+
+
 class ReservaRecursoIn(BaseModel):
     mission_id: int | None = Field(
         default=None, gt=0, description="ID de la misión asociada (opcional)"

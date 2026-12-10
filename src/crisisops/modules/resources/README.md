@@ -20,6 +20,12 @@ Los cambios de estado permitidos están en `TRANSICIONES` (`service.py`): para c
 acción, desde qué estados se puede hacer y a cuál lleva. Un cambio no permitido
 responde 409 y no modifica el recurso.
 
+Enviar a mantenimiento (`POST /resources/{id}/mantenimiento`), retornar a servicio
+(`POST /resources/{id}/retorno-servicio`) y liberar con `requiereMantenimiento` dejan
+un registro en `historial_mantenimiento` con el estado anterior, el nuevo, la fecha y
+la acción. El registro y el cambio de estado se guardan juntos: si uno falla, no queda
+ninguno.
+
 ## Uso desde Operaciones (Grupo D)
 
 Operaciones cambia el estado de los recursos llamando a `ResourcesService`:
