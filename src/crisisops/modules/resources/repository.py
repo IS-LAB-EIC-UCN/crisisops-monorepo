@@ -92,8 +92,7 @@ class ResourcesRepository:
         self.db.refresh(ficha)
 
         return recurso
-    
-    #def de cambio de estado de recurso
+
     def cambiar_estado(
         self,
         id_recurso: int,

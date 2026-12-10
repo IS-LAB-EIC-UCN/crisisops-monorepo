@@ -90,6 +90,7 @@ class RecursoBaseIn(BaseModel):
 
 ResourceDetailOut = ImplementoOut | VehiculoOut | ResourceBaseOut
 
+
 class ValidacionCertificacionIn(BaseModel):
     responder_id: int = Field(gt=0, description="ID del operador a validar")
     skill_code: str = Field(
@@ -104,6 +105,8 @@ class ValidacionCertificacionOut(BaseModel):
     responder_id: int
     skill_code: str
     mensaje: str
+
+
 class ImplementoIn(RecursoBaseIn):
     tipoRecurso: Literal["IMPLEMENTO"]
     tipoImplemento: TextoObligatorio
@@ -154,4 +157,3 @@ class VehiculoIn(RecursoBaseIn):
 
 
 RecursoIn = Annotated[ImplementoIn | VehiculoIn, Field(discriminator="tipoRecurso")]
-ResourceDetailOut = ImplementoOut | VehiculoOut | ResourceBaseOut

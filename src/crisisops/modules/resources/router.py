@@ -205,8 +205,10 @@ def liberar_recurso(
     "/{id}/mantenimiento",
     response_model=CambioEstadoOut,
     status_code=status.HTTP_200_OK,
-    responses={404: {"description": "Recurso no encontrado"},
-               409: {"description": "El recurso no está disponible"}},
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está disponible"},
+    },
     summary="Enviar un recurso a mantenimiento",
 )
 def enviar_a_mantenimiento(
@@ -223,8 +225,10 @@ def enviar_a_mantenimiento(
     "/{id}/retorno-servicio",
     response_model=CambioEstadoOut,
     status_code=status.HTTP_200_OK,
-    responses={404: {"description": "Recurso no encontrado"},
-               409: {"description": "El recurso no está en mantenimiento"}},
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está en mantenimiento"},
+    },
     summary="Retornar un recurso de mantenimiento a servicio",
 )
 def retornar_a_servicio(
