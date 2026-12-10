@@ -168,3 +168,20 @@ class EmergencyOverview(BaseModel):
     history: list[HistoryEntry]
     comparison: list[FieldComparison]
     total_events: int
+
+
+class AffectedZoneCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = Field(default=None, min_length=3, max_length=250)
+
+
+class AffectedZoneRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    emergency_id: int
+    name: str
+    description: str | None
+    created_at: datetime

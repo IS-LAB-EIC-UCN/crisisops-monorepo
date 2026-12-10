@@ -100,3 +100,10 @@ def test_panel_includes_history_section_and_filters(client):
     assert 'id="history_date_from"' in response.text
     assert 'id="history_date_to"' in response.text
     assert "/history" in response.text
+
+def test_history_is_restricted_by_role(anonymous_client, client, headers_for):
+    url = f"{URL}/{_evolve(client)}/history"
+
+    assert anonymous_client.get(url, headers=headers_for("OPERATOR")).status_code == 403
+    assert anonymous_client.get(url, headers=headers_for("SUPERVISOR")).status_code == 200
+    assert anonymous_client.get(url).status_code == 422
