@@ -14,12 +14,12 @@ from crisisops.modules.operations.exceptions import (
     OperationNotFound,
 )
 from crisisops.modules.operations.models import MissionStatus
-from crisisops.modules.operations.repository.operation import OperationsRepository
-from crisisops.modules.operations.schemas.mission import MissionCreate
-from crisisops.modules.operations.schemas.operation import OperationCreate
-from crisisops.modules.operations.schemas.operation_log import OperationLogResponse
-from crisisops.modules.operations.schemas.requirement import ResourceRequirementCreate
-from crisisops.modules.operations.service.mission import MissionsService
+from crisisops.modules.operations.repository.hu01_operation import OperationsRepository
+from crisisops.modules.operations.schemas.hu01_operation import OperationCreate
+from crisisops.modules.operations.schemas.hu02_mission import MissionCreate
+from crisisops.modules.operations.schemas.hu02_requirement import ResourceRequirementCreate
+from crisisops.modules.operations.schemas.hu08_operation_log import OperationLogResponse
+from crisisops.modules.operations.service.hu02_mission import MissionsService
 
 OPERACION = OperationCreate(emergency_id=1, name="Incendio forestal", priority="HIGH")
 

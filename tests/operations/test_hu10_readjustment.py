@@ -14,7 +14,7 @@ from crisisops.modules.operations.exceptions import (
     ReleaseUnavailable,
 )
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
-from crisisops.modules.operations.service.readjustment import (
+from crisisops.modules.operations.service.hu10_readjustment import (
     MissionReadjustmentService,
     validar_cambio_prioridad,
     validar_liberacion,

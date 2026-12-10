@@ -10,8 +10,8 @@ from crisisops.modules.operations.exceptions import (
     ReservationServiceUnavailable,
 )
 from crisisops.modules.operations.models import MissionStatus
-from crisisops.modules.operations.repository.assignment import AssignmentsRepository
-from crisisops.modules.operations.schemas.assignment import AssignmentResponse
+from crisisops.modules.operations.repository.hu04_assignment import AssignmentsRepository
+from crisisops.modules.operations.schemas.hu04_assignment import AssignmentResponse
 
 
 def unidades_faltantes(quantity: int, active: int) -> int:

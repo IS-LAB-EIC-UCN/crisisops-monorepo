@@ -8,8 +8,8 @@ from crisisops.modules.operations.exceptions import (
 )
 from crisisops.modules.operations.integrations import get_resource_types_from_group_b
 from crisisops.modules.operations.models import Operation, OperationLog
-from crisisops.modules.operations.repository.operation import OperationsRepository
-from crisisops.modules.operations.schemas.operation import OperationCreate
+from crisisops.modules.operations.repository.hu01_operation import OperationsRepository
+from crisisops.modules.operations.schemas.hu01_operation import OperationCreate
 
 
 def sin_catalogo_de_personal() -> set[str]:
@@ -36,7 +36,7 @@ class OperationsService:
         self._get_personnel_profiles = get_personnel_profiles
         self.repository = repository
 
-    def validate_emergency(self, emergency_id: int) -> None:
+    def validate_emergency(self, emergency_id: int) -> None:  # HU-01, HU-06
         try:
             status = self._get_emergency_status(emergency_id)
         except (ConnectionError, TimeoutError) as error:
@@ -70,7 +70,7 @@ class OperationsService:
             raise OperationNotFound(f"La operación {operation_id} no existe.")
         return operation
 
-    def get_operation_log(self, operation_id: int) -> list[OperationLog]:
+    def get_operation_log(self, operation_id: int) -> list[OperationLog]:  # HU-08
         """Bitácora de la operación en el orden en que ocurrieron los eventos (HU-08)."""
         self.get_operation(operation_id)
         return self.repository.list_logs(operation_id)

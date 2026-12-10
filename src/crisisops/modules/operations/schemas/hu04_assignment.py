@@ -15,7 +15,7 @@ class AssignmentResponse(BaseModel):
     status: AssignmentStatus
 
 
-class ResourceAssignmentRead(BaseModel):
+class ResourceAssignmentRead(BaseModel):  # HU-09
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -25,7 +25,7 @@ class ResourceAssignmentRead(BaseModel):
     assigned_at: datetime
 
 
-class PersonnelAssignmentRead(BaseModel):
+class PersonnelAssignmentRead(BaseModel):  # HU-09
     model_config = ConfigDict(from_attributes=True)
 
     id: int

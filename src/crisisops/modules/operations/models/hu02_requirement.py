@@ -6,11 +6,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from crisisops.core.database import Base
 
 if TYPE_CHECKING:
-    from crisisops.modules.operations.models.assignment import (
+    from crisisops.modules.operations.models.hu02_mission import Mission
+    from crisisops.modules.operations.models.hu04_assignment import (
         MissionPersonnelAssignment,
         MissionResourceAssignment,
     )
-    from crisisops.modules.operations.models.mission import Mission
 
 
 class MissionResourceRequirement(Base):

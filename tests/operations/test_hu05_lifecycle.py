@@ -11,12 +11,12 @@ from crisisops.modules.operations.exceptions import (
     MissionRequirementsNotCovered,
 )
 from crisisops.modules.operations.models import MissionStatus
-from crisisops.modules.operations.schemas.requirement import ResourceRequirementCreate
-from crisisops.modules.operations.service.lifecycle import (
+from crisisops.modules.operations.schemas.hu02_requirement import ResourceRequirementCreate
+from crisisops.modules.operations.service.hu02_mission import MissionsService
+from crisisops.modules.operations.service.hu05_lifecycle import (
     MissionLifecycleService,
     validar_preparacion,
 )
-from crisisops.modules.operations.service.mission import MissionsService
 
 
 def crear_repositorio(activas: int) -> tuple[Mock, SimpleNamespace]:

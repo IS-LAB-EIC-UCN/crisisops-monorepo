@@ -9,8 +9,8 @@ from crisisops.modules.operations.models.enums import MissionStatus, enum_column
 from crisisops.shared.enums import Priority
 
 if TYPE_CHECKING:
-    from crisisops.modules.operations.models.operation import Operation
-    from crisisops.modules.operations.models.requirement import (
+    from crisisops.modules.operations.models.hu01_operation import Operation
+    from crisisops.modules.operations.models.hu02_requirement import (
         MissionPersonnelRequirement,
         MissionResourceRequirement,
     )

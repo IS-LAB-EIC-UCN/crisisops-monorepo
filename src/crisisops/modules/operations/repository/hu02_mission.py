@@ -9,7 +9,7 @@ from crisisops.modules.operations.models import (
     MissionResourceRequirement,
     MissionStatus,
 )
-from crisisops.modules.operations.repository.operation import OperationsRepository
+from crisisops.modules.operations.repository.hu01_operation import OperationsRepository
 from crisisops.shared.enums import Priority
 
 
@@ -55,7 +55,7 @@ class MissionsRepository(OperationsRepository):
         )
         return self.db.scalars(statement).one_or_none()
 
-    def list_missions_for_operation(
+    def list_missions_for_operation(  # HU-09
         self,
         operation_id: int,
         status: MissionStatus | None = None,

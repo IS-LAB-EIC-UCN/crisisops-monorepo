@@ -1,4 +1,4 @@
-"""Pruebas de los cambios en Grupo B (recursos) y Grupo C (personal).
+"""General: pruebas de los cambios en Grupo B y Grupo C (HU-04, HU-06, HU-07 y HU-10).
 
 Se cambian el service de cada grupo y la sesión aparte por Mocks: no se usa base de datos.
 """
@@ -15,8 +15,8 @@ from crisisops.core.exceptions import DomainError
 from crisisops.modules.operations import integrations
 from crisisops.modules.operations.exceptions import CatalogUnavailable, ReservationRejected
 from crisisops.modules.operations.models import MissionStatus
-from crisisops.modules.operations.schemas.requirement import PersonnelRequirementCreate
-from crisisops.modules.operations.service.mission import MissionsService
+from crisisops.modules.operations.schemas.hu02_requirement import PersonnelRequirementCreate
+from crisisops.modules.operations.service.hu02_mission import MissionsService
 from crisisops.modules.personnel.models import AssignmentStatus as EstadoAsignacionC
 from crisisops.modules.personnel.service import PersonnelNotFoundError
 from crisisops.modules.resources.exceptions import RecursoNoEncontrado, TransicionNoPermitida

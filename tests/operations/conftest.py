@@ -1,4 +1,4 @@
-"""Fixtures comunes de las pruebas del módulo operations (Grupo D)."""
+"""General: fixtures comunes de las pruebas de D, sirven a todas las HU."""
 
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime

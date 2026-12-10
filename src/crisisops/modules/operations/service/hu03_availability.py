@@ -13,13 +13,16 @@ from crisisops.modules.operations.exceptions import (
     MissionNotFound,
 )
 from crisisops.modules.operations.models import MissionStatus
-from crisisops.modules.operations.repository.assignment import AssignmentsRepository
-from crisisops.modules.operations.schemas.availability import (
+from crisisops.modules.operations.repository.hu04_assignment import AssignmentsRepository
+from crisisops.modules.operations.schemas.hu03_availability import (
     MissionAvailabilityResponse,
     PersonnelAvailability,
     ResourceAvailability,
 )
-from crisisops.modules.operations.service.reservation import elegir_candidatos, unidades_faltantes
+from crisisops.modules.operations.service.hu04_reservation import (
+    elegir_candidatos,
+    unidades_faltantes,
+)
 
 
 def validar_consultable(mission_id: int, status: MissionStatus | None, has_window: bool) -> None:

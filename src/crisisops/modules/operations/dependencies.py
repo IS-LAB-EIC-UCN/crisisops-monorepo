@@ -21,22 +21,22 @@ from crisisops.modules.operations.integrations import (
     undo_confirm_assignment_in_group_c,
     undo_deploy_resource_in_group_b,
 )
-from crisisops.modules.operations.repository.assignment import AssignmentsRepository
-from crisisops.modules.operations.repository.mission import MissionsRepository
-from crisisops.modules.operations.repository.operation import OperationsRepository
-from crisisops.modules.operations.service.availability import AvailabilityService
-from crisisops.modules.operations.service.closure import MissionClosureService
-from crisisops.modules.operations.service.dispatch import DispatchService
-from crisisops.modules.operations.service.lifecycle import MissionLifecycleService
-from crisisops.modules.operations.service.mission import MissionsService
-from crisisops.modules.operations.service.operation import OperationsService
-from crisisops.modules.operations.service.readjustment import MissionReadjustmentService
-from crisisops.modules.operations.service.reservation import ReservationService
+from crisisops.modules.operations.repository.hu01_operation import OperationsRepository
+from crisisops.modules.operations.repository.hu02_mission import MissionsRepository
+from crisisops.modules.operations.repository.hu04_assignment import AssignmentsRepository
+from crisisops.modules.operations.service.hu01_operation import OperationsService
+from crisisops.modules.operations.service.hu02_mission import MissionsService
+from crisisops.modules.operations.service.hu03_availability import AvailabilityService
+from crisisops.modules.operations.service.hu04_reservation import ReservationService
+from crisisops.modules.operations.service.hu05_lifecycle import MissionLifecycleService
+from crisisops.modules.operations.service.hu06_dispatch import DispatchService
+from crisisops.modules.operations.service.hu07_closure import MissionClosureService
+from crisisops.modules.operations.service.hu10_readjustment import MissionReadjustmentService
 
-ACTOR_PATTERN = r"^[A-Za-z0-9_.-]{3,50}$"
+ACTOR_PATTERN = r"^[A-Za-z0-9_.-]{3,50}$"  # General: actor de la bitácora (HU-08)
 
 
-def get_actor(
+def get_actor(  # General: actor de la bitácora (HU-08)
     x_actor: Annotated[
         str | None,
         Header(pattern=ACTOR_PATTERN, description="Usuario que hace la acción (bitácora)."),
@@ -49,7 +49,7 @@ def get_actor(
 ActorDEP = Annotated[str, Depends(get_actor)]
 
 
-def get_operations_service(
+def get_operations_service(  # HU-01, HU-08
     db: Annotated[Session, Depends(get_db)],
     actor: ActorDEP,
 ) -> OperationsService:
@@ -63,7 +63,7 @@ def get_operations_service(
     )
 
 
-def get_missions_service(
+def get_missions_service(  # HU-02, HU-09
     db: Annotated[Session, Depends(get_db)],
     actor: ActorDEP,
 ) -> MissionsService:
@@ -77,7 +77,7 @@ def get_missions_service(
     )
 
 
-def get_reservation_service(
+def get_reservation_service(  # HU-04
     db: Annotated[Session, Depends(get_db)],
     actor: ActorDEP,
 ) -> ReservationService:
@@ -93,7 +93,7 @@ def get_reservation_service(
     )
 
 
-def get_availability_service(
+def get_availability_service(  # HU-03
     db: Annotated[Session, Depends(get_db)],
 ) -> AvailabilityService:
     """Consulta de disponibilidad (HU-03) consultando a Grupo B y C."""
@@ -104,7 +104,7 @@ def get_availability_service(
     )
 
 
-def get_lifecycle_service(
+def get_lifecycle_service(  # HU-05
     db: Annotated[Session, Depends(get_db)],
     actor: ActorDEP,
 ) -> MissionLifecycleService:
@@ -112,7 +112,7 @@ def get_lifecycle_service(
     return MissionLifecycleService(AssignmentsRepository(db, actor))
 
 
-def get_dispatch_service(
+def get_dispatch_service(  # HU-06
     db: Annotated[Session, Depends(get_db)], actor: ActorDEP
 ) -> DispatchService:
     return DispatchService(
@@ -125,7 +125,7 @@ def get_dispatch_service(
     )
 
 
-def get_closure_service(
+def get_closure_service(  # HU-07
     db: Annotated[Session, Depends(get_db)], actor: ActorDEP
 ) -> MissionClosureService:
     return MissionClosureService(
@@ -136,7 +136,7 @@ def get_closure_service(
     )
 
 
-def get_readjustment_service(
+def get_readjustment_service(  # HU-10
     db: Annotated[Session, Depends(get_db)],
     actor: ActorDEP,
 ) -> MissionReadjustmentService:

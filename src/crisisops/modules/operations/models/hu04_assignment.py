@@ -8,7 +8,7 @@ from crisisops.core.database import Base
 from crisisops.modules.operations.models.enums import AssignmentStatus, enum_column
 
 if TYPE_CHECKING:
-    from crisisops.modules.operations.models.requirement import (
+    from crisisops.modules.operations.models.hu02_requirement import (
         MissionPersonnelRequirement,
         MissionResourceRequirement,
     )

@@ -9,7 +9,7 @@ from crisisops.modules.operations.models.enums import enum_column
 from crisisops.shared.enums import Priority
 
 if TYPE_CHECKING:
-    from crisisops.modules.operations.models.mission import Mission
+    from crisisops.modules.operations.models.hu02_mission import Mission
 
 
 class Operation(Base):

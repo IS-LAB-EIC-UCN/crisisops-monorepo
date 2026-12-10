@@ -11,7 +11,7 @@ from crisisops.modules.operations.exceptions import (
     MissionNotFound,
 )
 from crisisops.modules.operations.models import AssignmentStatus, Mission, MissionStatus
-from crisisops.modules.operations.repository.assignment import AssignmentsRepository
+from crisisops.modules.operations.repository.hu04_assignment import AssignmentsRepository
 
 
 def validar_despachable(mission_id: int, status: MissionStatus | None) -> None:

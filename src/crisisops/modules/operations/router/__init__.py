@@ -1,3 +1,5 @@
+"""General: junta los routers de operaciones y misiones."""
+
 from fastapi import APIRouter
 
 from crisisops.modules.operations.router import missions, operations

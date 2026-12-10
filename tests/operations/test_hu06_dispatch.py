@@ -14,7 +14,7 @@ from crisisops.modules.operations.exceptions import (
     MissionNotFound,
 )
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
-from crisisops.modules.operations.service.dispatch import DispatchService, validar_despachable
+from crisisops.modules.operations.service.hu06_dispatch import DispatchService, validar_despachable
 
 
 def crear_servicio(

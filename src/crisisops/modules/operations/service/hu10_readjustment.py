@@ -12,7 +12,7 @@ from crisisops.modules.operations.exceptions import (
     ReleaseUnavailable,
 )
 from crisisops.modules.operations.models import AssignmentStatus, Mission, MissionStatus
-from crisisops.modules.operations.repository.assignment import AssignmentsRepository
+from crisisops.modules.operations.repository.hu04_assignment import AssignmentsRepository
 from crisisops.shared.enums import Priority
 
 AssignmentKind = Literal["RESOURCE", "PERSONNEL"]

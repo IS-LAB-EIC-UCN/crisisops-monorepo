@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from crisisops.core.database import Base
-from crisisops.modules.operations.schemas.requirement import (
+from crisisops.modules.operations.schemas.hu02_requirement import (
     PersonnelRequirementCreate,
     ResourceRequirementCreate,
 )

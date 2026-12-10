@@ -37,7 +37,7 @@ class OperationsRepository:
 
     # HU-08: bitácora
 
-    def add_log(
+    def add_log(  # HU-08
         self,
         operation_id: int,
         event_type: str,
@@ -61,7 +61,7 @@ class OperationsRepository:
         self.db.flush()
         return operation_log
 
-    def list_logs(self, operation_id: int) -> list[OperationLog]:
+    def list_logs(self, operation_id: int) -> list[OperationLog]:  # HU-08
         statement = (
             select(OperationLog)
             .where(OperationLog.operation_id == operation_id)

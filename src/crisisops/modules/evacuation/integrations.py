@@ -95,8 +95,8 @@ def get_affected_zones_from_group_a(db: Session, emergency_id: str) -> set[str]:
 def obtener_emergencia_de_operacion(db: Session, operation_id: int) -> int | None:
     from crisisops.modules.operations.exceptions import OperationNotFound
     from crisisops.modules.operations.integrations import get_emergency_status_from_group_a
-    from crisisops.modules.operations.repository.operation import OperationsRepository
-    from crisisops.modules.operations.service.mission import MissionsService
+    from crisisops.modules.operations.repository.hu01_operation import OperationsRepository
+    from crisisops.modules.operations.service.hu02_mission import MissionsService
 
     service = MissionsService(
         partial(get_emergency_status_from_group_a, db), OperationsRepository(db)
@@ -119,9 +119,9 @@ def crear_mision_evacuacion(
     db: Session, operation_id: int, nombre: str, prioridad: str, actor: str
 ) -> int:
     from crisisops.modules.operations.integrations import get_emergency_status_from_group_a
-    from crisisops.modules.operations.repository.mission import MissionsRepository
-    from crisisops.modules.operations.schemas.mission import MissionCreate
-    from crisisops.modules.operations.service.mission import MissionsService
+    from crisisops.modules.operations.repository.hu02_mission import MissionsRepository
+    from crisisops.modules.operations.schemas.hu02_mission import MissionCreate
+    from crisisops.modules.operations.service.hu02_mission import MissionsService
 
     service = MissionsService(
         partial(get_emergency_status_from_group_a, db), MissionsRepository(db, actor)

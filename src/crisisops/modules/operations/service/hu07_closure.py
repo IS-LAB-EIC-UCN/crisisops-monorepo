@@ -10,7 +10,7 @@ from crisisops.modules.operations.exceptions import (
     ReleaseUnavailable,
 )
 from crisisops.modules.operations.models import AssignmentStatus, Mission, MissionStatus
-from crisisops.modules.operations.repository.assignment import AssignmentsRepository
+from crisisops.modules.operations.repository.hu04_assignment import AssignmentsRepository
 
 
 def validar_cancelacion(mission_id: int, status: MissionStatus | None, reason: str | None) -> None:

@@ -13,7 +13,7 @@ from crisisops.modules.operations.exceptions import (
     ReleaseUnavailable,
 )
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
-from crisisops.modules.operations.service.closure import (
+from crisisops.modules.operations.service.hu07_closure import (
     MissionClosureService,
     validar_cancelacion,
     validar_estado,

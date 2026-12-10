@@ -9,10 +9,10 @@ import pytest
 from crisisops.modules.operations.dependencies import get_missions_service
 from crisisops.modules.operations.exceptions import OperationNotFound
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
-from crisisops.modules.operations.schemas.requirement import (
+from crisisops.modules.operations.schemas.hu02_requirement import (
     MissionResourceRequirementResponse,
 )
-from crisisops.modules.operations.service.mission import MissionsService
+from crisisops.modules.operations.service.hu02_mission import MissionsService
 
 ASIGNADA = datetime(2026, 12, 10, 8)
 

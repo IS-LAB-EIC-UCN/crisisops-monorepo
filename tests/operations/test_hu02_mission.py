@@ -13,12 +13,12 @@ from crisisops.modules.operations.exceptions import (
     OperationNotFound,
 )
 from crisisops.modules.operations.models import MissionStatus
-from crisisops.modules.operations.schemas.mission import MissionCreate
-from crisisops.modules.operations.schemas.requirement import (
+from crisisops.modules.operations.schemas.hu02_mission import MissionCreate
+from crisisops.modules.operations.schemas.hu02_requirement import (
     PersonnelRequirementCreate,
     ResourceRequirementCreate,
 )
-from crisisops.modules.operations.service.mission import MissionsService
+from crisisops.modules.operations.service.hu02_mission import MissionsService
 
 URL = "/api/v1/operations"
 INICIO = datetime(2026, 12, 10, 8, tzinfo=UTC)

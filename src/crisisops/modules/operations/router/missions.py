@@ -1,3 +1,5 @@
+"""Endpoints de misiones (HU-02 a HU-07, HU-09 y HU-10). Cada uno indica su HU."""
+
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -13,26 +15,27 @@ from crisisops.modules.operations.dependencies import (
     ReservationServiceDEP,
 )
 from crisisops.modules.operations.models import MissionResourceRequirement, MissionStatus
-from crisisops.modules.operations.schemas.assignment import AssignmentResponse
-from crisisops.modules.operations.schemas.availability import MissionAvailabilityResponse
-from crisisops.modules.operations.schemas.mission import (
+from crisisops.modules.operations.schemas.hu02_mission import (
     MissionCancel,
     MissionCreate,
     MissionPriorityUpdate,
     MissionResponse,
     MissionSummaryResponse,
 )
-from crisisops.modules.operations.schemas.requirement import (
+from crisisops.modules.operations.schemas.hu02_requirement import (
     PersonnelRequirementResponse,
     RequirementCreate,
     RequirementResponse,
     ResourceRequirementResponse,
 )
-from crisisops.modules.operations.service.readjustment import AssignmentKind
+from crisisops.modules.operations.schemas.hu03_availability import MissionAvailabilityResponse
+from crisisops.modules.operations.schemas.hu04_assignment import AssignmentResponse
+from crisisops.modules.operations.service.hu10_readjustment import AssignmentKind
 
 router = APIRouter(prefix="/operations", tags=["Grupo D - Operaciones y despacho"])
 
 
+# HU-02
 @router.post(
     "/{operation_id}/missions",
     response_model=MissionResponse,
@@ -57,6 +60,7 @@ def create_mission(
     return MissionResponse.model_validate(mission)
 
 
+# HU-09
 @router.get(
     "/{operation_id}/missions",
     response_model=list[MissionSummaryResponse],
@@ -81,6 +85,7 @@ def list_operation_missions(
     return [MissionSummaryResponse.model_validate(mission) for mission in missions]
 
 
+# HU-02
 @router.post(
     "/missions/{mission_id}/requirements",
     response_model=RequirementResponse,
@@ -112,6 +117,7 @@ def add_mission_requirement(
     return PersonnelRequirementResponse.model_validate(requirement)
 
 
+# HU-02, HU-09
 @router.get(
     "/missions/{mission_id}",
     response_model=MissionResponse,
@@ -135,6 +141,7 @@ def get_mission_by_id(
     return MissionResponse.model_validate(mission)
 
 
+# HU-03
 @router.get(
     "/missions/{mission_id}/availability",
     response_model=MissionAvailabilityResponse,
@@ -157,6 +164,7 @@ def get_mission_availability(
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
 
 
+# HU-04
 @router.post(
     "/missions/{mission_id}/reserve",
     response_model=list[AssignmentResponse],
@@ -182,6 +190,7 @@ def reserve_mission(
         ) from error
 
 
+# HU-05
 @router.post(
     "/missions/{mission_id}/prepare",
     response_model=MissionResponse,
@@ -208,6 +217,7 @@ def prepare_mission(
     return MissionResponse.model_validate(mission)
 
 
+# HU-06
 @router.post(
     "/missions/{mission_id}/dispatch",
     response_model=MissionResponse,
@@ -230,6 +240,7 @@ def dispatch_mission(mission_id: int, service: DispatchServiceDEP) -> MissionRes
     return MissionResponse.model_validate(mission)
 
 
+# HU-07
 @router.post(
     "/missions/{mission_id}/cancel",
     response_model=MissionResponse,
@@ -252,6 +263,7 @@ def cancel_mission(
     return MissionResponse.model_validate(mission)
 
 
+# HU-07
 @router.post(
     "/missions/{mission_id}/start",
     response_model=MissionResponse,
@@ -270,6 +282,7 @@ def start_mission(mission_id: int, service: ClosureServiceDEP) -> MissionRespons
     return MissionResponse.model_validate(mission)
 
 
+# HU-07
 @router.post(
     "/missions/{mission_id}/complete",
     response_model=MissionResponse,
@@ -289,6 +302,7 @@ def complete_mission(mission_id: int, service: ClosureServiceDEP) -> MissionResp
     return MissionResponse.model_validate(mission)
 
 
+# HU-10
 @router.patch(
     "/missions/{mission_id}/priority",
     response_model=MissionResponse,
@@ -308,6 +322,7 @@ def change_mission_priority(
     return MissionResponse.model_validate(mission)
 
 
+# HU-10
 @router.post(
     "/missions/{mission_id}/assignments/{kind}/{assignment_id}/release",
     response_model=MissionResponse,

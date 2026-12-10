@@ -16,8 +16,8 @@ from crisisops.modules.operations.exceptions import (
     ReservationServiceUnavailable,
 )
 from crisisops.modules.operations.models import AssignmentStatus, MissionStatus
-from crisisops.modules.operations.schemas.mission import MissionCreate
-from crisisops.modules.operations.service.reservation import (
+from crisisops.modules.operations.schemas.hu02_mission import MissionCreate
+from crisisops.modules.operations.service.hu04_reservation import (
     ReservationService,
     elegir_candidatos,
     unidades_faltantes,

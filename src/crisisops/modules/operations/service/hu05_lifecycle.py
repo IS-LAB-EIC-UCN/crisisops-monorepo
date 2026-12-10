@@ -4,8 +4,8 @@ from crisisops.modules.operations.exceptions import (
     MissionRequirementsNotCovered,
 )
 from crisisops.modules.operations.models import Mission, MissionStatus
-from crisisops.modules.operations.repository.assignment import AssignmentsRepository
-from crisisops.modules.operations.service.reservation import unidades_faltantes
+from crisisops.modules.operations.repository.hu04_assignment import AssignmentsRepository
+from crisisops.modules.operations.service.hu04_reservation import unidades_faltantes
 
 
 def validar_preparacion(

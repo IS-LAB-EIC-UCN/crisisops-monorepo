@@ -16,8 +16,8 @@ from crisisops.modules.operations.exceptions import (
     EmergencyUnavailable,
 )
 from crisisops.modules.operations.integrations import get_emergency_status_from_group_a
-from crisisops.modules.operations.schemas.operation import OperationCreate
-from crisisops.modules.operations.service.operation import OperationsService
+from crisisops.modules.operations.schemas.hu01_operation import OperationCreate
+from crisisops.modules.operations.service.hu01_operation import OperationsService
 
 URL = "/api/v1/operations"
 DATOS = {"emergency_id": 1, "name": "Evacuación del edificio", "priority": "HIGH"}

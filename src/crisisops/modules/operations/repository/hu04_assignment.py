@@ -9,7 +9,7 @@ from crisisops.modules.operations.models import (
     MissionPersonnelRequirement,
     MissionResourceAssignment,
 )
-from crisisops.modules.operations.repository.mission import MissionsRepository
+from crisisops.modules.operations.repository.hu02_mission import MissionsRepository
 
 ACTIVE_STATUSES = (AssignmentStatus.RESERVED, AssignmentStatus.CONFIRMED)
 
@@ -33,14 +33,14 @@ class AssignmentsRepository(MissionsRepository):
         )
         return list(self.db.scalars(statement))
 
-    def resources_in_use(self) -> set[int]:
+    def resources_in_use(self) -> set[int]:  # HU-03, HU-04
         """Recursos de B que D ya tiene asignados y activos en cualquier misión."""
         statement = select(MissionResourceAssignment.resource_id).where(
             MissionResourceAssignment.status.in_(ACTIVE_STATUSES)
         )
         return set(self.db.scalars(statement))
 
-    def responders_busy(self, start: datetime, end: datetime) -> set[int]:
+    def responders_busy(self, start: datetime, end: datetime) -> set[int]:  # HU-03, HU-04
         """Personas de C que D ya asignó a misiones cuyo horario se cruza con [start, end)."""
         statement = (
             select(MissionPersonnelAssignment.responder_id)

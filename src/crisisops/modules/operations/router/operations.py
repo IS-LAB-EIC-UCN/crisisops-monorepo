@@ -1,19 +1,23 @@
+"""Endpoints de operaciones (HU-01) y bitácora (HU-08). Cada uno indica su HU."""
+
 from fastapi import APIRouter, HTTPException, status
 
 from crisisops.core.exceptions import DomainError
 from crisisops.modules.operations.dependencies import ServiceDEP
-from crisisops.modules.operations.schemas.operation import OperationCreate, OperationResponse
-from crisisops.modules.operations.schemas.operation_log import OperationLogResponse
+from crisisops.modules.operations.schemas.hu01_operation import OperationCreate, OperationResponse
+from crisisops.modules.operations.schemas.hu08_operation_log import OperationLogResponse
 
 router = APIRouter(prefix="/operations", tags=["Grupo D - Operaciones y despacho"])
 
 
+# General: salud del módulo
 @router.get("/health")
 def module_health() -> dict[str, str]:
     """Endpoint mínimo para verificar que el módulo quedó integrado."""
     return {"status": "ok", "module": "operations"}
 
 
+# HU-01
 @router.post(
     "",
     response_model=OperationResponse,
@@ -41,6 +45,7 @@ def create_operation(
     return OperationResponse.model_validate(operation)
 
 
+# HU-01
 @router.get(
     "/{operation_id}",
     response_model=OperationResponse,
@@ -64,6 +69,7 @@ def get_operation_by_id(
     return OperationResponse.model_validate(operation)
 
 
+# HU-08
 @router.get(
     "/{operation_id}/log",
     response_model=list[OperationLogResponse],

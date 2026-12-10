@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from crisisops.modules.operations.schemas.requirement import RequirementType
+from crisisops.modules.operations.schemas.hu02_requirement import RequirementType
 
 
 class ResourceAvailability(BaseModel):

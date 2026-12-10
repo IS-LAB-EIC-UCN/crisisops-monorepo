@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from crisisops.modules.operations.models import AssignmentStatus
-from crisisops.modules.operations.schemas.assignment import (
+from crisisops.modules.operations.schemas.hu04_assignment import (
     PersonnelAssignmentRead,
     ResourceAssignmentRead,
 )
@@ -55,7 +55,7 @@ class PersonnelRequirementResponse(BaseModel):
 RequirementResponse = ResourceRequirementResponse | PersonnelRequirementResponse
 
 
-class _MissionRequirementResponse(BaseModel):
+class _MissionRequirementResponse(BaseModel):  # HU-09
     """Base común para requisitos con asignaciones activas y cobertura (HU-09)."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -77,11 +77,11 @@ class _MissionRequirementResponse(BaseModel):
         return len(self.assignments) >= self.quantity
 
 
-class MissionResourceRequirementResponse(_MissionRequirementResponse):
+class MissionResourceRequirementResponse(_MissionRequirementResponse):  # HU-09
     resource_type: str
     assignments: list[ResourceAssignmentRead] = Field(default_factory=list)
 
 
-class MissionPersonnelRequirementResponse(_MissionRequirementResponse):
+class MissionPersonnelRequirementResponse(_MissionRequirementResponse):  # HU-09
     profile: str
     assignments: list[PersonnelAssignmentRead] = Field(default_factory=list)

@@ -1,9 +1,9 @@
-"""Contratos de D con otros grupos.
+"""Contratos de D con otros grupos. General: cada función indica su HU.
 
-- Grupo A: estado de la emergencia.
-- Grupo B: tipos, recursos disponibles, reservar, desplegar y liberar.
-- Grupo C: perfiles, personas elegibles y asignaciones.
-- Grupo E: órdenes de evacuación activas.
+- Grupo A: estado de la emergencia (HU-01 y HU-06).
+- Grupo B: tipos, recursos disponibles, reservar, desplegar y liberar (HU-02 a HU-07, HU-10).
+- Grupo C: perfiles, personas elegibles y asignaciones (HU-02 a HU-07, HU-10).
+- Grupo E: órdenes de evacuación activas (HU-09).
 
 Las consultas usan la sesión de D. Los cambios en B y C se hacen con una sesión aparte,
 porque esos grupos hacen commit en cada cambio. El detalle de cada contrato está en
@@ -43,7 +43,7 @@ Resultado = TypeVar("Resultado")
 
 
 def _consultar(grupo: str, consulta: Callable[[], list]) -> list:
-    """Ejecuta una consulta a otro grupo y traduce sus fallas de base de datos."""
+    """General: ejecuta una consulta a otro grupo y traduce sus fallas de base de datos."""
     try:
         return consulta()
     except SQLAlchemyTimeoutError as error:
@@ -53,7 +53,7 @@ def _consultar(grupo: str, consulta: Callable[[], list]) -> list:
 
 
 def _en_sesion_aparte(grupo: str, db: Session, cambio: Callable[[Session], Resultado]) -> Resultado:
-    """Hace un cambio en otro grupo con una sesión propia sobre la misma base.
+    """General: hace un cambio en otro grupo con una sesión propia sobre la misma base.
 
     B y C hacen commit (o rollback) en cada cambio. Con la sesión de D confirmarían, o
     descartarían, lo que D lleva a medias y soltarían el bloqueo de reservas; con una
@@ -71,7 +71,7 @@ def _en_sesion_aparte(grupo: str, db: Session, cambio: Callable[[Session], Resul
 # Grupo A: emergencias
 
 
-def get_emergency_status_from_group_a(db: Session, emergency_id: int) -> str | None:
+def get_emergency_status_from_group_a(db: Session, emergency_id: int) -> str | None:  # HU-01, HU-06
     """Consulta el estado de una emergencia usando el service de Grupo A."""
     try:
         emergency = EmergenciesService(db).get_or_raise(emergency_id)
@@ -92,26 +92,26 @@ def get_emergency_status_from_group_a(db: Session, emergency_id: int) -> str | N
 # Grupo B: recursos
 
 
-def get_resource_types_from_group_b() -> set[str]:
+def get_resource_types_from_group_b() -> set[str]:  # HU-02
     """Tipos de recurso de Grupo B (`ResourceType`)."""
     return {tipo.value for tipo in ResourceType}
 
 
 def get_available_resources_from_group_b(db: Session, tipo: str | None = None) -> list[int]:
-    """Ids de los recursos DISPONIBLE del tipo pedido."""
+    """HU-03 y HU-04: ids de los recursos DISPONIBLE del tipo pedido."""
     service = ResourcesService(ResourcesRepository(db))
     recursos = _consultar("B", lambda: service.listar_recursos_disponibles(tipo=tipo))
     return [recurso.id for recurso in recursos]
 
 
 def _escribir_en_b(db: Session, cambio: Callable[[ResourcesService], Resultado]) -> Resultado:
-    """Hace un cambio en Grupo B con el service de B y una sesión aparte."""
+    """General: hace un cambio en Grupo B con el service de B y una sesión aparte."""
     return _en_sesion_aparte(
         "B", db, lambda sesion: cambio(ResourcesService(ResourcesRepository(sesion)))
     )
 
 
-def reserve_resource_in_group_b(db: Session, resource_id: int) -> None:
+def reserve_resource_in_group_b(db: Session, resource_id: int) -> None:  # HU-04
     """Grupo B reserva el recurso (DISPONIBLE -> RESERVED).
 
     El service de B no tiene `reservar`, así que se usa el cambio de estado de su
@@ -131,17 +131,17 @@ def reserve_resource_in_group_b(db: Session, resource_id: int) -> None:
     _en_sesion_aparte("B", db, reservar)
 
 
-def deploy_resource_in_group_b(db: Session, resource_id: int) -> None:
+def deploy_resource_in_group_b(db: Session, resource_id: int) -> None:  # HU-06
     """Grupo B despliega el recurso al despachar (RESERVED -> DEPLOYED)."""
     _escribir_en_b(db, lambda service: service.desplegar(resource_id))
 
 
-def undo_deploy_resource_in_group_b(db: Session, resource_id: int) -> None:
+def undo_deploy_resource_in_group_b(db: Session, resource_id: int) -> None:  # HU-06
     """Grupo B revierte el despliegue si el despacho falla (DEPLOYED -> RESERVED)."""
     _escribir_en_b(db, lambda service: service.deshacer_despliegue(resource_id))
 
 
-def release_resource_in_group_b(db: Session, resource_id: int) -> None:
+def release_resource_in_group_b(db: Session, resource_id: int) -> None:  # HU-04, HU-07, HU-10
     """Grupo B libera el recurso (RESERVED o DEPLOYED -> DISPONIBLE).
 
     Si B responde que no está reservado ni desplegado, o que no existe, ya no queda nada que
@@ -158,7 +158,7 @@ def release_resource_in_group_b(db: Session, resource_id: int) -> None:
 # Grupo C: personal
 
 
-def get_personnel_profiles_from_group_c(db: Session) -> set[str]:
+def get_personnel_profiles_from_group_c(db: Session) -> set[str]:  # HU-02
     """Códigos de las competencias (`skills`) registradas en Grupo C.
 
     C no tiene un método para listarlas, así que se leen con su modelo, sin modificarlo.
@@ -167,7 +167,7 @@ def get_personnel_profiles_from_group_c(db: Session) -> set[str]:
     return set(codigos)
 
 
-def get_eligible_responders_from_group_c(
+def get_eligible_responders_from_group_c(  # HU-03, HU-04
     db: Session, required_skills: list[str], start_time: datetime, end_time: datetime
 ) -> list[int]:
     """Ids de las personas elegibles según Grupo C."""
@@ -182,13 +182,13 @@ def get_eligible_responders_from_group_c(
 
 
 def _escribir_en_c(db: Session, cambio: Callable[[PersonnelService], Resultado]) -> Resultado:
-    """Hace un cambio en Grupo C con el service de C y una sesión aparte."""
+    """General: hace un cambio en Grupo C con el service de C y una sesión aparte."""
     return _en_sesion_aparte(
         "C", db, lambda sesion: cambio(PersonnelService(PersonnelRepository(sesion)))
     )
 
 
-def _cambiar_estado_en_c(
+def _cambiar_estado_en_c(  # General: cambios en C
     db: Session, assignment_id: int, estado: EstadoAsignacionC, ignorar_inexistente: bool
 ) -> None:
     """Cambia el estado de una asignación en C.
@@ -206,7 +206,7 @@ def _cambiar_estado_en_c(
     _escribir_en_c(db, cambiar)
 
 
-def create_assignment_in_group_c(
+def create_assignment_in_group_c(  # HU-04
     db: Session, responder_id: int, mission_id: int, start_at: datetime, end_at: datetime
 ) -> int:
     """Grupo C crea la asignación, la deja RESERVED y devuelve su id.
@@ -236,22 +236,22 @@ def create_assignment_in_group_c(
     return _escribir_en_c(db, crear)
 
 
-def confirm_assignment_in_group_c(db: Session, assignment_id: int) -> None:
+def confirm_assignment_in_group_c(db: Session, assignment_id: int) -> None:  # HU-06
     """Grupo C confirma la asignación al despachar (RESERVED -> ACTIVE)."""
     _cambiar_estado_en_c(db, assignment_id, EstadoAsignacionC.ACTIVE, ignorar_inexistente=False)
 
 
-def undo_confirm_assignment_in_group_c(db: Session, assignment_id: int) -> None:
+def undo_confirm_assignment_in_group_c(db: Session, assignment_id: int) -> None:  # HU-06
     """Grupo C revierte la confirmación si el despacho falla (ACTIVE -> RESERVED)."""
     _cambiar_estado_en_c(db, assignment_id, EstadoAsignacionC.RESERVED, ignorar_inexistente=False)
 
 
-def release_assignment_in_group_c(db: Session, assignment_id: int) -> None:
+def release_assignment_in_group_c(db: Session, assignment_id: int) -> None:  # HU-04, HU-07, HU-10
     """Grupo C libera la asignación al cancelar o reajustar (pasa a CANCELLED)."""
     _cambiar_estado_en_c(db, assignment_id, EstadoAsignacionC.CANCELLED, ignorar_inexistente=True)
 
 
-def complete_assignment_in_group_c(db: Session, assignment_id: int) -> None:
+def complete_assignment_in_group_c(db: Session, assignment_id: int) -> None:  # HU-07
     """Grupo C cierra la asignación cuando la misión termina (pasa a COMPLETED)."""
     _cambiar_estado_en_c(db, assignment_id, EstadoAsignacionC.COMPLETED, ignorar_inexistente=True)
 
@@ -259,7 +259,7 @@ def complete_assignment_in_group_c(db: Session, assignment_id: int) -> None:
 # Grupo E: evacuación
 
 
-def get_active_evacuation_orders_from_group_e(db: Session) -> list[int]:
+def get_active_evacuation_orders_from_group_e(db: Session) -> list[int]:  # HU-09
     """Ids de las órdenes de evacuación ACTIVE según Grupo E."""
     service = SituacionService(SituacionRepository(db))
     ordenes = _consultar("E", lambda: service.listar_evacuaciones_vigentes(EvacuationStatus.ACTIVE))

@@ -10,13 +10,13 @@ from crisisops.modules.operations.models import (
     MissionResourceRequirement,
     MissionStatus,
 )
-from crisisops.modules.operations.schemas.mission import MissionCreate
-from crisisops.modules.operations.schemas.requirement import (
+from crisisops.modules.operations.schemas.hu02_mission import MissionCreate
+from crisisops.modules.operations.schemas.hu02_requirement import (
     PersonnelRequirementCreate,
     RequirementCreate,
     ResourceRequirementCreate,
 )
-from crisisops.modules.operations.service.operation import OperationsService
+from crisisops.modules.operations.service.hu01_operation import OperationsService
 
 
 def validar_mision_editable(mission_id: int, status: MissionStatus) -> None:
@@ -55,14 +55,14 @@ class MissionsService(OperationsService):
 
         return mission
 
-    def get_mission(self, mission_id: int) -> Mission:
+    def get_mission(self, mission_id: int) -> Mission:  # HU-02, HU-09
         """Consulta una misión por ID con sus requisitos asociados."""
         mission = self.repository.get_mission(mission_id)
         if mission is None:
             raise MissionNotFound(f"La misión {mission_id} no existe.")
         return mission
 
-    def list_missions(
+    def list_missions(  # HU-09
         self,
         operation_id: int,
         status: MissionStatus | None = None,

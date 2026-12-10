@@ -13,7 +13,7 @@ from crisisops.modules.operations.exceptions import (
     MissionNotFound,
 )
 from crisisops.modules.operations.models import MissionStatus
-from crisisops.modules.operations.service.availability import (
+from crisisops.modules.operations.service.hu03_availability import (
     AvailabilityService,
     motivo_no_reservable,
     validar_consultable,
