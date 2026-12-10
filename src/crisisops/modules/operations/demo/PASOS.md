@@ -10,6 +10,16 @@ La rama `gD/presentacion-final` es develop con la integración de B y C, más es
 
 Todo queda dentro de `modules/operations`, así que la rama respeta el alcance de D. No lleva PR: es solo para presentar.
 
+## Limpiar todo y levantar de 0
+
+Un solo comando, desde la raíz del repositorio. Enciende la base, espera a que acepte conexiones, borra `crisisops_demo` (aunque la app la tenga abierta), la crea vacía, aplica las migraciones, carga el seed y levanta la app. Al final queda Swagger en http://localhost:8000/docs con los ids partiendo en 1. Los pasos 3 a 8 de más abajo explican cada parte.
+
+```bash
+docker start crisisops-monorepo-db-1 && until docker exec crisisops-monorepo-db-1 pg_isready -U crisisops -q; do sleep 1; done && docker exec crisisops-monorepo-db-1 psql -U crisisops -d postgres -c "DROP DATABASE IF EXISTS crisisops_demo WITH (FORCE)" -c "CREATE DATABASE crisisops_demo" && export DATABASE_URL=postgresql+psycopg://crisisops:crisisops@localhost:5432/crisisops_demo PYTHONPATH=src && .venv/bin/alembic upgrade heads && .venv/bin/python -m crisisops.modules.operations.demo.seed_presentacion && .venv/bin/python -m uvicorn crisisops.main:app --reload
+```
+
+Si la app ya estaba corriendo en otra terminal, primero hay que detenerla con `Ctrl+C`, porque el puerto 8000 queda ocupado.
+
 ## Por qué se armó así
 
 - **Por qué un seed.** Para recorrer las 10 HU hacen falta datos de otros grupos que no se pueden crear por la API: A no tiene cómo pasar una emergencia a ACTIVE, y C no tiene rutas para cargar turnos ni certificaciones. El seed los inserta directo en sus tablas, una sola vez y antes de la demo.
