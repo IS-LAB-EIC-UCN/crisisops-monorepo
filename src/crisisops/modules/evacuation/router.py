@@ -31,8 +31,8 @@ from crisisops.modules.evacuation.exceptions import (
 )
 from crisisops.modules.evacuation.integrations import (
     CurrentUser,
-    get_affected_zones_from_group_a,
     crear_mision_evacuacion,
+    get_affected_zones_from_group_a,
     get_current_user,
     obtener_emergencia_de_operacion,
     obtener_estado_emergencia,
@@ -347,8 +347,8 @@ def obtener_alerta_simulada(
         return service.obtener_alerta(alerta_id=alerta_id)
     except AlertaNoEncontrada as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
-def get_reasignacion_service(db: Annotated[Session, Depends(get_db)]) -> ReasignacionService:
-    return ReasignacionService(ReasignacionRepository(db))
+
+
 def get_reasignacion_service(
     db: Annotated[Session, Depends(get_db)],
     auditoria: AuditServiceDEP,
@@ -452,7 +452,8 @@ def consultar_instrucciones(
         return service.listar_instrucciones(orden_id=orden_id)
     except OrdenEvacuacionNoEncontrada as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
-def get_orden_service(db: Annotated[Session, Depends(get_db)]) -> OrdenEvacuacionService:
+
+
 def get_orden_service(
     db: Annotated[Session, Depends(get_db)],
     auditoria: AuditServiceDEP,

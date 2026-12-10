@@ -3,17 +3,17 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func
-from sqlalchemy.orm import Mapped, mapped_column
 
 from crisisops.core.database import Base
 
@@ -47,6 +47,7 @@ class EvacuationOrder(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+    mission_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     zones: Mapped[list["EvacuationZone"]] = relationship(
         "EvacuationZone",
         back_populates="order",
@@ -76,7 +77,6 @@ class EvacuationZone(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     order: Mapped[EvacuationOrder] = relationship("EvacuationOrder", back_populates="zones")
-    mission_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
 
 class Shelter(Base):

@@ -210,6 +210,8 @@ class InstruccionOut(BaseModel):
     canal: NotificationChannel
     estado: NotificationStatus
     fecha: datetime
+
+
 class MisionEvacuacionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -223,6 +225,8 @@ class MisionEvacuacionOut(BaseModel):
     orden_id: int
     mission_id: int
     operation_id: int
+
+
 class AuditLogRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

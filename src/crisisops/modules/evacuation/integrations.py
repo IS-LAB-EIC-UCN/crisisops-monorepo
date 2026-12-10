@@ -90,6 +90,8 @@ def get_affected_zones_from_group_a(db: Session, emergency_id: str) -> set[str]:
         if cleaned:
             result.add(cleaned)
     return result
+
+
 def obtener_emergencia_de_operacion(db: Session, operation_id: int) -> int | None:
     from crisisops.modules.operations.exceptions import OperationNotFound
     from crisisops.modules.operations.integrations import get_emergency_status_from_group_a
