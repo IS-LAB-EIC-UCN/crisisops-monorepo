@@ -1,8 +1,19 @@
 from datetime import datetime
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from crisisops.modules.evacuation.models import EvacuationStatus, ShelterStatus
+from crisisops.modules.evacuation.models import (
+    EvacuationStatus,
+    NotificationChannel,
+    NotificationStatus,
+    ShelterStatus,
+)
+from crisisops.shared.enums import Priority
+
+
+class EvacuationIn(BaseModel):
+    emergency_id: int = Field(gt=0, description="ID de la emergencia (Grupo A)")
 
 
 class EvacuationOut(BaseModel):
@@ -13,6 +24,7 @@ class EvacuationOut(BaseModel):
     emergency_id: str
     status: EvacuationStatus
     people_in_motion: int
+    mission_id: int | None = None
 
 
 class MovimientoPersonasOut(BaseModel):
@@ -70,3 +82,91 @@ class AdmisionOut(BaseModel):
     people_count: int
     status: str
     admitted_at: datetime
+
+
+class EstadoRefugioIn(BaseModel):
+    status: Literal[ShelterStatus.OPEN, ShelterStatus.CLOSED] = Field(
+        description="OPEN habilita las admisiones; CLOSED las deshabilita."
+    )
+
+
+class EstadoRefugioOut(BaseModel):
+    refugio_id: int
+    nombre: str
+    estado_anterior: ShelterStatus
+    estado_actual: ShelterStatus
+    admite_ingresos: bool
+    ocupacion_actual: int
+    capacidad: int
+    cupos_disponibles: int
+
+
+class InstruccionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mensaje: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] = Field(description="Instrucciones de evacuación para los civiles.")
+
+
+class InstruccionOut(BaseModel):
+    id: int
+    orden_id: int
+    mensaje: str
+    canal: NotificationChannel
+    estado: NotificationStatus
+    fecha: datetime
+
+
+class RefugioDisponibleOut(BaseModel):
+    refugio_id: int
+    nombre: str
+    ubicacion: str
+    capacidad: int
+    ocupacion_actual: int
+    cupos_disponibles: int
+
+
+class ReasignacionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    destino_id: int = Field(gt=0, description="ID del refugio que recibe a las personas.")
+
+
+class ReasignacionOut(BaseModel):
+    admision_origen_id: int
+    admision_destino_id: int
+    codigo_evacuado: str
+    personas: int
+    refugio_origen_id: int
+    refugio_destino_id: int
+    ocupacion_origen: int
+    ocupacion_destino: int
+    estado_origen: ShelterStatus
+    estado_destino: ShelterStatus
+
+
+class MisionEvacuacionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: int = Field(gt=0, description="ID de la operación del Grupo D.")
+    priority: Priority = Field(
+        default=Priority.HIGH, description="Prioridad de la misión de evacuación."
+    )
+
+
+class MisionEvacuacionOut(BaseModel):
+    orden_id: int
+    mission_id: int
+    operation_id: int
+class AuditLogRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    entity_type: str
+    entity_id: str
+    event_type: str
+    actor: str
+    previous_value: Any | None
+    new_value: Any | None
+    occurred_at: datetime

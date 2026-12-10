@@ -1,16 +1,23 @@
+from functools import partial
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from crisisops.core.database import get_db
 from crisisops.core.exceptions import DomainError
+from crisisops.modules.resources.integrations import validar_certificacion_en_grupo_c
 from crisisops.modules.resources.repository import ResourcesRepository
 from crisisops.modules.resources.schemas import (
+    ENTERO_MAXIMO_BD,
     CambioEstadoOut,
-    ImplementoIn,
     ImplementoOut,
+    RecursoIn,
     ResourceDetailOut,
+    ResourceType,
+    ValidacionCertificacionIn,
+    ValidacionCertificacionOut,
+    VehiculoOut,
 )
 from crisisops.modules.resources.service import ResourcesService
 
@@ -19,9 +26,20 @@ router = APIRouter(prefix="/resources", tags=["Grupo B - Recursos y equipamiento
 
 def obtener_servicio_recursos(db: Annotated[Session, Depends(get_db)]) -> ResourcesService:
     repository = ResourcesRepository(db)
-    return ResourcesService(repository)
+    return ResourcesService(
+        repository,
+        validador_personal=partial(validar_certificacion_en_grupo_c, db),
+    )
+
 
 ServiceDEP = Annotated[ResourcesService, Depends(obtener_servicio_recursos)]
+
+
+def _error_http(error: DomainError) -> HTTPException:
+    # Los DomainError genéricos de core no traen status_code; esos se responden con 400.
+    codigo = getattr(error, "status_code", status.HTTP_400_BAD_REQUEST)
+    return HTTPException(status_code=codigo, detail=str(error))
+
 
 @router.get("/health")
 def module_health() -> dict[str, str]:
@@ -38,11 +56,15 @@ def module_health() -> dict[str, str]:
 )
 def get_recursos_disponibles(
     service: ServiceDEP,
-    tipo: str | None = Query(default=None, 
-                             description="Filtrar por tipo (ej: VEHICULO, IMPLEMENTO)"),
-    capacidad: int | None = Query(default=None, ge=1, 
-                                  description="Capacidad humana mínima")
-    ) -> list:
+    tipo: Annotated[
+        ResourceType | None,
+        Query(description="Filtrar por tipo (VEHICULO, IMPLEMENTO)"),
+    ] = None,
+    capacidad: Annotated[
+        int | None,
+        Query(ge=1, description="Capacidad humana mínima"),
+    ] = None,
+) -> list[ResourceDetailOut]:
     return service.listar_recursos_disponibles(tipo=tipo, capacidad_min=capacidad)
 
 
@@ -56,25 +78,32 @@ def get_recursos_disponibles(
 )
 def get_recurso_por_id(
     service: ServiceDEP,
-    id: int
-) -> dict:
-    return service.obtener_recurso_por_id(id_recurso=id)
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> ResourceDetailOut:
+    try:
+        return service.obtener_recurso_por_id(id_recurso=id)
+    except DomainError as error:
+        raise _error_http(error) from error
+
 
 # POST /resources
 @router.post(
     "",
-    response_model=ImplementoOut,
-    status_code= status.HTTP_201_CREATED,
-    responses={400: {"description": "Estado inicial inválido"}},
-    summary="Registrar un nuevo recurso con su ficha",
+    response_model=ImplementoOut | VehiculoOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"description": "Estado inicial no permitido para un recurso nuevo"},
+        409: {"description": "Ya existe un vehículo con esa patente"},
+    },
+    summary="Registrar un nuevo recurso (implemento o vehículo) con su ficha",
 )
-def registrar_recurso(datos: ImplementoIn, service: ServiceDEP) -> ImplementoOut:
+def registrar_recurso(datos: RecursoIn, service: ServiceDEP) -> ImplementoOut | VehiculoOut:
     try:
-        return service.registrar_implemento(datos)
+        return service.registrar_recurso(datos)
     except DomainError as error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+        raise _error_http(error) from error
 
-# -------HU10-------
+# ------- HU-10 -------
 @router.post(
     "/{id}/mantenimiento",
     response_model=CambioEstadoOut,
@@ -83,8 +112,14 @@ def registrar_recurso(datos: ImplementoIn, service: ServiceDEP) -> ImplementoOut
                409: {"description": "El recurso no está disponible"}},
     summary="Enviar un recurso a mantenimiento",
 )
-def enviar_a_mantenimiento(id: int, service: ServiceDEP) -> CambioEstadoOut:
-    return service.enviar_a_mantenimiento(id)
+def enviar_a_mantenimiento(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> CambioEstadoOut:
+    try:
+        return service.enviar_a_mantenimiento(id)
+    except DomainError as error:
+        raise _error_http(error) from error
 
 
 @router.post(
@@ -95,5 +130,50 @@ def enviar_a_mantenimiento(id: int, service: ServiceDEP) -> CambioEstadoOut:
                409: {"description": "El recurso no está en mantenimiento"}},
     summary="Retornar un recurso de mantenimiento a servicio",
 )
-def retornar_a_servicio(id: int, service: ServiceDEP) -> CambioEstadoOut:
-    return service.retornar_a_servicio(id)
+def retornar_a_servicio(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> CambioEstadoOut:
+    try:
+        return service.retornar_a_servicio(id)
+    except DomainError as error:
+        raise _error_http(error) from error
+
+
+# POST /resources/validacion
+@router.post(
+    "/validacion",
+    response_model=ValidacionCertificacionOut,
+    status_code=status.HTTP_200_OK,
+    responses={400: {"description": "Operador sin certificación válida"}},
+    summary="Validar si un operador cuenta con certificación vigente para una habilidad",
+)
+def validar_certificacion(
+    datos: ValidacionCertificacionIn,
+    service: ServiceDEP,
+) -> ValidacionCertificacionOut:
+    try:
+        return service.validar_certificacion_operador(datos)
+    except DomainError as error:
+        raise _error_http(error) from error
+
+
+# POST /resources/{id}/desplegar
+@router.post(
+    "/{id}/desplegar",
+    response_model=CambioEstadoOut,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "Recurso no encontrado"},
+        409: {"description": "El recurso no está reservado"},
+    },
+    summary="Desplegar un recurso reservado",
+)
+def desplegar_recurso(
+    service: ServiceDEP,
+    id: Annotated[int, Path(ge=1, le=ENTERO_MAXIMO_BD)],
+) -> CambioEstadoOut:
+    try:
+        return service.desplegar(id)
+    except DomainError as error:
+        raise _error_http(error) from error

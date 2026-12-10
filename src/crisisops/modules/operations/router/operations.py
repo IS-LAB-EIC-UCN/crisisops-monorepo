@@ -1,29 +1,11 @@
-from typing import Annotated
+from fastapi import APIRouter, HTTPException, status
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-
-from crisisops.core.database import get_db
 from crisisops.core.exceptions import DomainError
-from crisisops.modules.operations.repository import OperationsRepository
-from crisisops.modules.operations.schemas import OperationCreate, OperationResponse
-from crisisops.modules.operations.service import (
-    OperationsService,
-    get_emergency_status_from_group_a,
-)
+from crisisops.modules.operations.dependencies import ServiceDEP
+from crisisops.modules.operations.schemas.operation import OperationCreate, OperationResponse
+from crisisops.modules.operations.schemas.operation_log import OperationLogResponse
 
 router = APIRouter(prefix="/operations", tags=["Grupo D - Operaciones y despacho"])
-
-
-def get_operations_service(
-    db: Annotated[Session, Depends(get_db)],
-) -> OperationsService:
-    """Crea el caso de uso para cada petición usando el repositorio local."""
-    repository = OperationsRepository(db)
-    return OperationsService(get_emergency_status_from_group_a, repository)
-
-
-ServiceDEP = Annotated[OperationsService, Depends(get_operations_service)]
 
 
 @router.get("/health")
@@ -80,3 +62,26 @@ def get_operation_by_id(
         ) from error
 
     return OperationResponse.model_validate(operation)
+
+
+@router.get(
+    "/{operation_id}/log",
+    response_model=list[OperationLogResponse],
+    status_code=status.HTTP_200_OK,
+    responses={404: {"description": "Operación no encontrada."}},
+    summary="Consultar la bitácora cronológica de una operación",
+)
+def get_operation_log(
+    operation_id: int,
+    service: ServiceDEP,
+) -> list[OperationLogResponse]:
+    """Devuelve los eventos de bitácora de una operación en orden cronológico."""
+    try:
+        operation_logs = service.get_operation_log(operation_id)
+    except DomainError as error:
+        raise HTTPException(
+            status_code=getattr(error, "status_code", status.HTTP_400_BAD_REQUEST),
+            detail=str(error),
+        ) from error
+
+    return [OperationLogResponse.model_validate(operation_log) for operation_log in operation_logs]

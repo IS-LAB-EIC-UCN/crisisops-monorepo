@@ -7,17 +7,21 @@ from sqlalchemy.pool import StaticPool
 from crisisops.core.database import Base, get_db
 from crisisops.main import app
 from crisisops.modules.evacuation.models import (
+    AuditLog,
     EvacuationOrder,
+    NotificationAttempt,
     PeopleMovement,
     Shelter,
     ShelterAdmission,
 )
 
 TABLAS_EVACUACION = [
+    AuditLog.__table__,
     EvacuationOrder.__table__,
     Shelter.__table__,
     PeopleMovement.__table__,
     ShelterAdmission.__table__,
+    NotificationAttempt.__table__,
 ]
 
 
@@ -71,5 +75,16 @@ def crear_admision(db_session):
         db_session.add(admision)
         db_session.commit()
         return admision
+
+    return _crear
+
+
+@pytest.fixture()
+def crear_orden(db_session):
+    def _crear(estado: str = "ACTIVE") -> EvacuationOrder:
+        orden = EvacuationOrder(emergency_id="EM-001", status=estado, people_in_motion=0)
+        db_session.add(orden)
+        db_session.commit()
+        return orden
 
     return _crear
