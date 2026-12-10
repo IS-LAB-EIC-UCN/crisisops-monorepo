@@ -1187,8 +1187,9 @@
             if (filters.date_from) params.set('date_from', filters.date_from);
             if (filters.date_to) params.set('date_to', filters.date_to);
             const qs = params.toString();
+            const headers = actorHeaders();
             let response;
-            try { response = await fetch(`${EMERGENCIES_URL}/${id}/history${qs ? '?' + qs : ''}`) }
+            try { response = await fetch(`${EMERGENCIES_URL}/${id}/history${qs ? '?' + qs : ''}`, { headers }) }
             catch { throw new Error('No se pudo conectar con el servidor. Verifica que esté en ejecución y permita conexiones desde esta página.') }
             let data = null;
             try { data = await response.json() } catch { }

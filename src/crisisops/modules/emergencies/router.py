@@ -207,11 +207,12 @@ def get_emergency_audit(
 def get_emergency_history(
     emergency_id: int,
     db: Annotated[Session, Depends(get_db)],
+    user: Annotated[CurrentUser, Depends(get_current_user)],
     action: AuditAction | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
 ) -> list[HistoryEntry]:
-    return EmergenciesService(db).get_history(emergency_id, action, date_from,
+    return EmergenciesService(db).get_history(emergency_id, user, action, date_from,
     date_to)
 
 
