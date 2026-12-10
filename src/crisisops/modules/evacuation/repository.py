@@ -1,13 +1,17 @@
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from crisisops.modules.evacuation.models import (
+    AuditLog,
     EvacuationOrder,
+    NotificationAttempt,
     PeopleMovement,
     Shelter,
     ShelterAdmission,
+    ShelterStatus,
 )
 
 
@@ -110,3 +114,123 @@ class EstadoRefugioRepository:
 
     def deshacer(self) -> None:
         self.db.rollback()
+
+
+class InstruccionesRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden(self, orden_id: int) -> EvacuationOrder | None:
+        return self.db.get(EvacuationOrder, orden_id)
+
+    def guardar_intento(self, intento: NotificationAttempt) -> NotificationAttempt:
+        self.db.add(intento)
+        self.db.flush()
+        return intento
+
+    def listar_intentos(self, orden_id: int) -> list[NotificationAttempt]:
+        stmt = (
+            select(NotificationAttempt)
+            .where(NotificationAttempt.evacuation_order_id == orden_id)
+            .order_by(NotificationAttempt.created_at.desc(), NotificationAttempt.id.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class ReasignacionRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_refugios_bloqueados(self, ids: Iterable[int]) -> dict[int, Shelter]:
+        stmt = (
+            select(Shelter)
+            .where(Shelter.id.in_(sorted(set(ids))))
+            .order_by(Shelter.id)
+            .with_for_update()
+        )
+        return {refugio.id: refugio for refugio in self.db.scalars(stmt).all()}
+
+    def get_admision_bloqueada(self, admision_id: int) -> ShelterAdmission | None:
+        stmt = (
+            select(ShelterAdmission)
+            .where(ShelterAdmission.id == admision_id)
+            .with_for_update()
+        )
+        return self.db.scalars(stmt).first()
+
+    def guardar_admision(
+        self,
+        refugio_id: int,
+        codigo_evacuado: str,
+        personas: int,
+    ) -> ShelterAdmission:
+        admision = ShelterAdmission(
+            shelter_id=refugio_id,
+            evacuee_code=codigo_evacuado,
+            people_count=personas,
+        )
+        self.db.add(admision)
+        self.db.flush()
+        return admision
+
+    def listar_disponibles(self, personas: int) -> list[Shelter]:
+        cupos = Shelter.capacity - Shelter.current_occupancy
+        stmt = (
+            select(Shelter)
+            .where(Shelter.status == ShelterStatus.OPEN.value, cupos >= personas)
+            .order_by(cupos.desc(), Shelter.id)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class OrdenEvacuacionRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_orden_para_actualizar(self, orden_id: int) -> EvacuationOrder | None:
+        stmt = select(EvacuationOrder).where(EvacuationOrder.id == orden_id).with_for_update()
+        return self.db.scalars(stmt).first()
+
+    def agregar(self, orden: EvacuationOrder) -> EvacuationOrder:
+        self.db.add(orden)
+        self.db.flush()
+        return orden
+
+    def confirmar(self) -> None:
+        self.db.commit()
+
+    def deshacer(self) -> None:
+        self.db.rollback()
+
+
+class AuditRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def add(self, entry: AuditLog) -> AuditLog:
+        self.db.add(entry)
+        self.db.flush()
+        return entry
+
+    def get_history(self, entity_type: str, entity_id: str) -> list[AuditLog]:
+        statement = (
+            select(AuditLog)
+            .where(
+                AuditLog.entity_type == entity_type,
+                AuditLog.entity_id == entity_id,
+            )
+            .order_by(AuditLog.occurred_at.desc(), AuditLog.id.desc())
+        )
+        return list(self.db.scalars(statement).all())

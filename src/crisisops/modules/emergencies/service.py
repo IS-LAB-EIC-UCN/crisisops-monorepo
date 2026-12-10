@@ -1,7 +1,9 @@
 #from crisisops.modules.emergencies.rules import find_field_issues
 from collections.abc import Callable
+from datetime import UTC, datetime
+from enum import StrEnum
 from functools import wraps
-from typing import ParamSpec, TypeVar
+from typing import Any, ParamSpec, TypeVar
 
 from sqlalchemy.orm import Session
 
@@ -13,6 +15,7 @@ from crisisops.modules.emergencies.exceptions import (
     EmergencyValidationError,
     ExceptionActionRequiresJustification,
     InvalidEmergencyUpdate,
+    InvalidHistoryFilter,
     InvalidStateTransition,
     UnauthorizedAction,
 )
@@ -20,7 +23,11 @@ from crisisops.modules.emergencies.models import Emergency, EmergencyAuditLog
 from crisisops.modules.emergencies.repository import EmergenciesRepository
 from crisisops.modules.emergencies.schemas import (
     EmergencyCreate,
+    EmergencyOverview,
+    EmergencyRead,
     EmergencyUpdate,
+    FieldComparison,
+    HistoryEntry,
     ValidationDecision,
 )
 from crisisops.modules.emergencies.validators import schemas_validate_emergency
@@ -71,6 +78,16 @@ def _transactional(func: Callable[P,R]) -> Callable[P,R]:
 REGISTER_ROLES = (Role.OPERATOR, Role.COORDINATOR)
 EDIT_ROLES = (Role.OPERATOR, Role.COORDINATOR)
 VALIDATE_ROLES = (Role.COORDINATOR,)
+OVERVIEW_ROLES = (Role.SUPERVISOR, Role.COORDINATOR)
+COMPARISON_FIELDS = (
+    "type",
+    "type_detail",
+    "title",
+    "description",
+    "severity",
+    "location_description",
+    "date_time",
+)
 
 def _require_role(actor: CurrentUser, allowed: tuple[Role, ...], action: str) -> None:
     if actor.role not in allowed:
@@ -78,6 +95,25 @@ def _require_role(actor: CurrentUser, allowed: tuple[Role, ...], action: str) ->
             f"El rol {actor.role.value} no puede {action}. "
             f"Roles permitidos: {', '.join(role.value for role in allowed)}."
         )
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _comparable_value(field: str, value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return _as_utc(value).isoformat()
+    if field == "date_time" and isinstance(value, str):
+        return _as_utc(datetime.fromisoformat(value)).isoformat()
+    if isinstance(value, StrEnum):
+        return value.value
+    return value
 
 class EmergenciesService:
     """Casos de uso y reglas de negocio del módulo emergencies."""
@@ -114,6 +150,22 @@ class EmergenciesService:
 
         self.repo.add(emergency)
 
+        initial_fields = (
+            "type", 
+            "type_detail",
+            "title",
+            "description",
+            "severity",
+            "location_description",
+            "date_time",
+        )
+ 
+        initial_values = {
+            field: (None, getattr(emergency, field))
+            for field in initial_fields
+            if getattr(emergency,field) is not None
+        }
+
         record_audit_event(
             self.db,
             emergency_id=emergency.id,
@@ -121,6 +173,7 @@ class EmergenciesService:
             actor=actor.username,
             actor_role=actor.role,
             new_status=emergency.status,
+            changes=initial_values,
         )
         return emergency
 
@@ -167,7 +220,8 @@ class EmergenciesService:
         # tenga los campos requeridos para su validación,
         # en el caso que no lo tenga devuelve
         # un diccionario con los campos requeridos o faltantes
-        schemas_validate_emergency(emergency)
+        if decision.approved:  
+            schemas_validate_emergency(emergency)
 
         # Almacena el status VALIDATED en el caso que la decision sea True,
         # en caso contario REJECTED.
@@ -265,4 +319,131 @@ class EmergenciesService:
         self.get_or_raise(emergency_id)
         return self.repo.list_audit_logs(emergency_id)
         
-        
+    def get_history(
+        self,
+        emergency_id: int,
+        action: AuditAction | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+    ) -> list[HistoryEntry]:
+        self.get_or_raise(emergency_id)
+
+        date_from = _as_utc(date_from)
+        date_to = _as_utc(date_to)
+        if date_from and date_to and date_from > date_to:
+            raise InvalidHistoryFilter("date_from no puede ser posterior a date_to.")
+
+        current_status = None
+        current_severity = None
+        history = []
+
+        for log in self.repo.list_audit_logs(emergency_id):
+            if log.new_status is not None:
+                current_status = log.new_status
+            if log.changes and "severity" in log.changes:
+                current_severity = log.changes["severity"]["after"]
+
+            occurred_at = _as_utc(log.occurred_at)
+            if action is not None and log.action != action:
+                continue
+            if date_from and occurred_at < date_from:
+                continue
+            if date_to and occurred_at > date_to:
+                continue
+            history.append(
+                HistoryEntry(
+                    id=log.id,
+                    occurred_at=occurred_at,
+                    action=log.action,
+                    actor=log.actor,
+                    actor_role=log.actor_role,
+                    previous_status=log.previous_status,
+                    status_after=current_status,
+                    severity_after=current_severity,
+                    reason=log.reason,
+                    changes=log.changes,
+                )
+            )
+
+        return history
+
+    def _build_comparison(
+        self,
+        emergency: Emergency,
+        logs: list[EmergencyAuditLog],
+    ) -> list[FieldComparison]:
+        created_log = logs[0] if logs and logs[0].action == AuditAction.CREATED else None
+        initial_status = (
+            created_log.new_status.value
+            if created_log and created_log.new_status is not None
+            else emergency.status.value
+        )
+        current_status = emergency.status.value
+        status_changes = sum(
+            1
+            for log in logs
+            if log.previous_status is not None
+            and log.new_status is not None
+            and log.previous_status != log.new_status
+        )
+        items = [
+            FieldComparison(
+                field="status",
+                initial_value=initial_status,
+                current_value=current_status,
+                changed=initial_status != current_status,
+                changes_count=status_changes,
+            )
+        ]
+
+        for field in COMPARISON_FIELDS:
+            current_value = _comparable_value(field, getattr(emergency, field))
+            updates = [
+                log.changes[field]
+                for log in logs
+                if log.action == AuditAction.UPDATED and log.changes and field in log.changes
+            ]
+
+            if created_log and created_log.changes is not None:
+                raw_initial = (
+                    created_log.changes[field]["after"]
+                    if field in created_log.changes
+                    else None
+                )
+            elif updates:
+                raw_initial = updates[0]["before"]
+            else:
+                raw_initial = current_value
+
+            initial_value = _comparable_value(field, raw_initial)
+            items.append(
+                FieldComparison(
+                    field=field,
+                    initial_value=initial_value,
+                    current_value=current_value,
+                    changed=initial_value != current_value,
+                    changes_count=len(updates),
+                )
+            )
+
+        return items
+
+    def get_overview(
+        self,
+        emergency_id: int,
+        actor: CurrentUser,
+        action: AuditAction | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+    ) -> EmergencyOverview:
+        _require_role(actor, OVERVIEW_ROLES, "consultar antecedentes actuales e históricos")
+        emergency = self.get_or_raise(emergency_id)
+        logs = self.repo.list_audit_logs(emergency_id)
+        history = self.get_history(emergency_id, action, date_from, date_to)
+
+        return EmergencyOverview(
+            current=EmergencyRead.model_validate(emergency),
+            history=history,
+            comparison=self._build_comparison(emergency, logs),
+            total_events=len(logs),
+        )

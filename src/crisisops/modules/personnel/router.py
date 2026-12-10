@@ -16,12 +16,19 @@ from crisisops.modules.personnel.schemas import (
     CertificationCreate,
     CertificationResponse,
     CertificationUpdate,
+    CertificationValidityOut,
     EligibilityQuery,
-    MobilizationDispatchRequest,  # tarea T10.1
-    MobilizationDispatchResponse,  # tarea T10.1
+    IndisponibilidadCrear,
+    IndisponibilidadExcepcional,
+    MobilizationDispatchRequest,
+    MobilizationDispatchResponse,
     MobilizationNotificationResponse,
     MobilizationResponseCreate,
+    RequisitosMisionEntrada,
+    RequisitosMisionTraducidos,
+    ResponderCertificationProfile,
     ResponderOut,
+    SkillAssign,
 )
 from crisisops.modules.personnel.service import (
     MobilizationResponseConflictError,
@@ -89,7 +96,9 @@ def find_eligible_responders(
     responders = service.get_eligible_responders(
         required_skills=query.required_skills,
         start_time=query.start_time,
-        end_time=query.end_time
+        end_time=query.end_time,
+        critical=query.critical,
+        warning_days=query.warning_days,
     )
     
     return responders
@@ -120,6 +129,34 @@ def get_available_responders(
         count=len(responders),
         responders=[ResponderOut.model_validate(r) for r in responders],
     )
+
+
+@router.get(
+    "/responders/specialists",
+    response_model=list[ResponderOut],
+    status_code=status.HTTP_200_OK,
+    summary="Buscar personal con roles o competencias especializadas",
+    description=(
+        "Retorna exclusivamente a los brigadistas activos que poseen todas las competencias "
+        "indicadas y, si se especifica, el rol solicitado."
+    ),
+)
+def find_specialists(
+    skills: Annotated[
+        list[str] | None,
+        Query(description="Códigos de competencia requeridos; se puede repetir el parámetro"),
+    ] = None,
+    role: Annotated[
+        str | None,
+        Query(max_length=50, description="Rol del brigadista, por ejemplo PARAMEDIC"),
+    ] = None,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> list[ResponderOut]:
+    try:
+        responders = service.find_specialists(skill_codes=skills, role=role)
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+    return [ResponderOut.model_validate(r) for r in responders]
 
 
 @router.post(
@@ -157,73 +194,211 @@ def validate_brigade(
 @router.get(
     "/responders/{responder_id}/certifications",
     response_model=list[CertificationResponse],
-    summary="Listar certificaciones de un brigadista"
+    summary="Listar certificaciones de un brigadista",
 )
 def list_responder_certifications(
     responder_id: int,
-    service: PersonnelService = Depends(get_personnel_service), # noqa: B008
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
 ):
     try:
         return service.list_certifications(responder_id)
-
     except PersonnelNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e)
-        ) from e
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.post(
+    "/responders/{responder_id}/skills",
+    status_code=status.HTTP_201_CREATED,
+    summary="Asignar una competencia a un brigadista",
+)
+def assign_skill_to_responder(
+    responder_id: int,
+    payload: SkillAssign,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+):
+    try:
+        service.add_skill_to_responder(responder_id, payload.skill_code)
+        return {"message": "Competencia asignada exitosamente"}
+    except DomainError as e:
+        msg = str(e).lower()
+        if "no existe" in msg or "not found" in msg:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+        if "ya está asociada" in msg or "duplicada" in msg:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
 
 @router.post(
     "/responders/{responder_id}/certifications",
     response_model=CertificationResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Registrar una certificación"
+    summary="Registrar una certificación para un brigadista",
 )
 def create_responder_certification(
     responder_id: int,
-    certification_in: CertificationCreate,
+    payload: CertificationCreate,
     service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
 ):
     try:
-        return service.create_certification(
-            responder_id,
-            certification_in
-        )
-
-    except PersonnelNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e)
-        ) from e
-
+        return service.add_certification(responder_id, payload)
     except DomainError as e:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(e)
-        ) from e
+        msg = str(e).lower()
+        if "no existe" in msg or "not found" in msg:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
 
 @router.put(
     "/responders/{responder_id}/certifications/{certification_id}",
-    response_model=CertificationResponse,
-    summary="Actualizar la vigencia de una certificación"
+    response_model=CertificationValidityOut,
+    status_code=status.HTTP_200_OK,
+    summary="Actualizar la vigencia de una certificación y retornar su nuevo estado",
 )
 def update_responder_certification(
     responder_id: int,
     certification_id: int,
     certification_in: CertificationUpdate,
+    warning_days: Annotated[int, Query(ge=0)] = 30,
     service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
-):
+) -> CertificationValidityOut:
     try:
         return service.update_certification(
             responder_id,
             certification_id,
-            certification_in
+            certification_in,
+            warning_days=warning_days,
         )
-
     except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/certifications/expiring",
+    response_model=list[CertificationValidityOut],
+    status_code=status.HTTP_200_OK,
+    summary="Listar certificaciones vencidas o próximas a vencer de personal activo",
+)
+def list_expiring_certifications(
+    warning_days: Annotated[int, Query(ge=0)] = 30,
+    reference_date: Annotated[datetime | None, Query()] = None,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> list[CertificationValidityOut]:
+    try:
+        return service.list_expiring_or_expired_certifications(
+            warning_days=warning_days,
+            reference_date=reference_date,
+        )
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/responders/{responder_id}/certifications/profile",
+    response_model=ResponderCertificationProfile,
+    status_code=status.HTTP_200_OK,
+    summary="Perfil del brigadista con el estado de vigencia de sus certificaciones",
+)
+def get_responder_certification_profile(
+    responder_id: int,
+    warning_days: Annotated[int, Query(ge=0)] = 30,
+    reference_date: Annotated[datetime | None, Query()] = None,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> ResponderCertificationProfile:
+    try:
+        return service.get_responder_certification_profile(
+            responder_id,
+            warning_days=warning_days,
+            reference_date=reference_date,
+        )
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.put(
+    "/missions/{mission_id}/requirements",
+    response_model=RequisitosMisionTraducidos,
+    status_code=status.HTTP_200_OK,
+    summary="Registrar o actualizar los requisitos de personal de una misión",
+    description=(
+        "Recibe la solicitud de operaciones (Grupo D) con el nivel de riesgo y los perfiles "
+        "requeridos, la traduce a competencias exigidas y dotación mínima y reemplaza los "
+        "criterios vigentes de la misión."
+    ),
+)
+def upsert_mission_requirements(
+    mission_id: int,
+    solicitud: RequisitosMisionEntrada,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> RequisitosMisionTraducidos:
+    if solicitud.mision_id != mission_id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e)
-        ) from e
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="El identificador de la misión no coincide con el de la ruta.",
+        )
+    try:
+        return service.actualizar_requisitos_mision(solicitud)
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/missions/{mission_id}/requirements",
+    response_model=RequisitosMisionTraducidos,
+    status_code=status.HTTP_200_OK,
+    summary="Consultar los criterios de selección de personal vigentes de una misión",
+)
+def get_mission_requirements(
+    mission_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> RequisitosMisionTraducidos:
+    try:
+        return service.obtener_requisitos_mision(mission_id)
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.post(
+    "/responders/{responder_id}/unavailabilities",
+    response_model=IndisponibilidadExcepcional,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar un periodo de indisponibilidad excepcional",
+    description=(
+        "Registra una licencia médica, descanso o emergencia personal. Durante el periodo "
+        "[inicio, fin) el brigadista queda fuera de las búsquedas de personal y recupera su "
+        "disponibilidad automáticamente al terminar."
+    ),
+)
+def register_responder_unavailability(
+    responder_id: int,
+    payload: IndisponibilidadCrear,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> IndisponibilidadExcepcional:
+    try:
+        return service.registrar_indisponibilidad(
+            responder_id, payload.inicio, payload.fin, payload.motivo, payload.notas
+        )
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except DomainError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+
+@router.get(
+    "/responders/{responder_id}/unavailabilities",
+    response_model=list[IndisponibilidadExcepcional],
+    status_code=status.HTTP_200_OK,
+    summary="Listar los periodos de indisponibilidad de un brigadista",
+)
+def list_responder_unavailabilities(
+    responder_id: int,
+    service: PersonnelService = Depends(get_personnel_service),  # noqa: B008
+) -> list[IndisponibilidadExcepcional]:
+    try:
+        return service.listar_indisponibilidades(responder_id)
+    except PersonnelNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
 
 @router.patch(

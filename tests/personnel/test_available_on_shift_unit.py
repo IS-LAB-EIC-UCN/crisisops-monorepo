@@ -12,12 +12,18 @@ from crisisops.modules.personnel.models import (
     AssignmentStatus,
     PersonnelAssignment,
     Responder,
+    ResponderUnavailability,
     Shift,
 )
 from crisisops.modules.personnel.repository import PersonnelRepository
 from crisisops.modules.personnel.service import PersonnelService
 
-TABLAS = [Responder.__table__, Shift.__table__, PersonnelAssignment.__table__]
+TABLAS = [
+    Responder.__table__,
+    Shift.__table__,
+    PersonnelAssignment.__table__,
+    ResponderUnavailability.__table__,
+]
 MOMENTO = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
 
 
@@ -193,18 +199,21 @@ def test_volver_a_disponible_lo_incluye_nuevamente(db, repo):
 
 def test_service_consulta_el_repository_con_el_momento_indicado():
     repo = Mock()
-    repo.get_available_on_shift_responders.return_value = ["brigadista"]
+    brigadista = Mock(id=1)
+    repo.get_available_on_shift_responders.return_value = [brigadista]
+    repo.get_unavailable_responder_ids.return_value = set()
     service = PersonnelService(repo)
 
     resultado = service.filter_available_on_shift(moment=MOMENTO)
 
     repo.get_available_on_shift_responders.assert_called_once_with(MOMENTO)
-    assert resultado == ["brigadista"]
+    assert resultado == [brigadista]
 
 
 def test_service_sin_momento_usa_la_hora_actual_utc():
     repo = Mock()
     repo.get_available_on_shift_responders.return_value = []
+    repo.get_unavailable_responder_ids.return_value = set()
     service = PersonnelService(repo)
 
     antes = datetime.now(UTC)

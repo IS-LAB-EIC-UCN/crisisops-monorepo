@@ -1,7 +1,8 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from crisisops.core.database import Base
@@ -30,12 +31,13 @@ class EvacuationOrder(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     emergency_id: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default=EvacuationStatus.ACTIVE.value
+        String(30), nullable=False, default=EvacuationStatus.DRAFT.value
     )
     people_in_motion: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+    mission_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
 
 class Shelter(Base):
@@ -98,3 +100,56 @@ class ShelterAdmission(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     departed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class NotificationChannel(StrEnum):
+    BANDEJA_INTERNA = "BANDEJA_INTERNA"
+
+
+class NotificationStatus(StrEnum):
+    ENTREGADA = "ENTREGADA"
+    FALLIDA = "FALLIDA"
+
+
+class NotificationAttempt(Base):
+
+    __tablename__ = "notification_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    evacuation_order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("evacuation_orders.id"), nullable=False, index=True
+    )
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
+    channel: Mapped[str] = mapped_column(
+        String(30), nullable=False, default=NotificationChannel.BANDEJA_INTERNA.value
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=NotificationStatus.ENTREGADA.value
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index(
+            "ix_audit_logs_entity_history",
+            "entity_type",
+            "entity_id",
+            "occurred_at",
+            "id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    actor: Mapped[str] = mapped_column(String(120), nullable=False)
+    previous_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    new_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
