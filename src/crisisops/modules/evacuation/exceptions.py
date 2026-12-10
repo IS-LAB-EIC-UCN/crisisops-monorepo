@@ -151,3 +151,10 @@ class OperacionesNoDisponible(DomainError):
         super().__init__(
             f"No se pudo contactar al módulo de Operaciones para la operación {operation_id}."
         )
+
+class CapacidadInferiorOcupacion(DomainError):
+    def __init__(self, refugio_id: int, capacidad: int, ocupacion: int) -> None:
+        super().__init__(
+            f"No se puede establecer la capacidad del refugio {refugio_id} "
+            f"en {capacidad}: su ocupación actual es {ocupacion}."
+        )
