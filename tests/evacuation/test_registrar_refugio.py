@@ -105,3 +105,33 @@ def test_actualizar_capacidad_refugio_inexistente(client):
 
     assert response.status_code == 404
     assert "999" in response.json()["detail"]
+
+
+def test_cambio_de_capacidad_queda_en_la_auditoria(client, crear_refugio):
+    refugio = crear_refugio(capacidad=10, ocupacion=4)
+
+    cambio = client.patch(
+        f"/api/v1/evacuation/shelters/{refugio.id}/capacity", json={"capacity": 20}
+    )
+    rechazado = client.patch(
+        f"/api/v1/evacuation/shelters/{refugio.id}/capacity", json={"capacity": 2}
+    )
+    historial = client.get(f"/api/v1/evacuation/audit/shelter/{refugio.id}")
+
+    assert cambio.status_code == 200
+    assert rechazado.status_code == 409
+    eventos = historial.json()
+    assert [evento["event_type"] for evento in eventos] == ["CAPACITY_CHANGED"]
+    assert eventos[0]["previous_value"] == 10
+    assert eventos[0]["new_value"] == 20
+
+
+def test_registrar_refugio_queda_en_la_auditoria(client):
+    creado = client.post(
+        "/api/v1/evacuation/shelters",
+        json={"name": "Refugio Norte", "location": "Coquimbo", "capacity": 15},
+    )
+    historial = client.get(f"/api/v1/evacuation/audit/shelter/{creado.json()['id']}")
+
+    assert creado.status_code == 201
+    assert [evento["event_type"] for evento in historial.json()] == ["SHELTER_CREATED"]
