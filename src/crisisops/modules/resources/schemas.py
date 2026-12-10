@@ -76,6 +76,12 @@ class CambioEstadoOut(BaseModel):
     estadoActual: str
 
 
+class LiberacionIn(BaseModel):
+    requiereMantenimiento: bool = False
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class RecursoBaseIn(BaseModel):
     nombreRecurso: TextoObligatorio
     estadoRecurso: ResourceStatus

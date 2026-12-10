@@ -328,7 +328,9 @@ class EmergenciesService:
         return emergency
     
     @_transactional
-    def get_audit_trail(self, emergency_id: int) -> list[EmergencyAuditLog]:
+    def get_audit_trail(self, emergency_id: int, actor: CurrentUser
+    ) -> list[EmergencyAuditLog]:
+        _require_role(actor, OVERVIEW_ROLES, "consultar la trazabilidad")
         self.get_or_raise(emergency_id)
         return self.repo.list_audit_logs(emergency_id)
         

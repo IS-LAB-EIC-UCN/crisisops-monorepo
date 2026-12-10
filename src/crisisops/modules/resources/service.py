@@ -248,6 +248,10 @@ class ResourcesService:
     def desplegar(self, id_recurso: int) -> CambioEstadoOut:
         return self._cambiar_estado(id_recurso, "desplegar")
 
+    def liberar(self, id_recurso: int, requiere_mantenimiento: bool = False) -> CambioEstadoOut:
+        accion = "liberar a mantenimiento" if requiere_mantenimiento else "liberar"
+        return self._cambiar_estado(id_recurso, accion)
+
     def _cambiar_estado(self, id_recurso: int, accion: str) -> CambioEstadoOut:
         recurso = self.repository.obtener_por_id(id_recurso)
         if not recurso:
