@@ -1083,8 +1083,9 @@
             return response.json();
         }
         async function fetchAudit(id) {
+            const headers = actorHeaders();
             let response;
-            try { response = await fetch(`${EMERGENCIES_URL}/${id}/audit`) }
+            try { response = await fetch(`${EMERGENCIES_URL}/${id}/audit`, { headers }) }
             catch { throw new Error('No se pudo conectar con el servidor.') }
             if (!response.ok) throw new Error(`La trazabilidad respondió con el código ${response.status}.`);
             return response.json();
