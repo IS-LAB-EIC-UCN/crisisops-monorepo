@@ -166,6 +166,127 @@ def test_desplegar_recurso_eliminado_durante_la_solicitud(client, db_session, mo
     assert response.status_code == 404
     assert str(id_recurso) in response.json()["detail"]
 
+@pytest.mark.parametrize("estado", ["RESERVED", "DEPLOYED"])
+def test_liberar_recurso_asignado(client, db_session, estado):
+    # Responde 200 y el recurso reservado o desplegado vuelve a estar disponible
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, estado)
+
+    response = client.post(f"{URL}/{id_recurso}/liberar")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "idRecurso": id_recurso,
+        "nombreRecurso": FICHA["nombreRecurso"],
+        "estadoAnterior": estado,
+        "estadoActual": "DISPONIBLE",
+    }
+    assert estado_en_bd(db_session, id_recurso) == "DISPONIBLE"
+
+@pytest.mark.parametrize("estado", ["RESERVED", "DEPLOYED"])
+def test_liberar_con_mantenimiento(client, db_session, estado):
+    # Si el recurso requiere mantenimiento, responde 200 y queda en mantenimiento
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, estado)
+
+    response = client.post(f"{URL}/{id_recurso}/liberar", json={"requiereMantenimiento": True})
+
+    assert response.status_code == 200
+    assert response.json()["estadoAnterior"] == estado
+    assert response.json()["estadoActual"] == "EN MANTENIMIENTO"
+    assert estado_en_bd(db_session, id_recurso) == "EN MANTENIMIENTO"
+
+@pytest.mark.parametrize("cuerpo", [{"requiereMantenimiento": False}, {}])
+def test_liberar_sin_mantenimiento(client, db_session, cuerpo):
+    # Con requiereMantenimiento en false, o sin indicarlo, el recurso vuelve a estar disponible
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, "DEPLOYED")
+
+    response = client.post(f"{URL}/{id_recurso}/liberar", json=cuerpo)
+
+    assert response.status_code == 200
+    assert estado_en_bd(db_session, id_recurso) == "DISPONIBLE"
+
+@pytest.mark.parametrize("cuerpo", [None, {"requiereMantenimiento": True}])
+@pytest.mark.parametrize("estado", ["DISPONIBLE", "EN MANTENIMIENTO", "OUT_OF_SERVICE"])
+def test_liberar_no_asignado(client, db_session, estado, cuerpo):
+    # Responde 409 indicando el estado actual y el recurso no cambia, pida o no mantenimiento
+
+    id_recurso = registrar(client, estado)
+
+    response = client.post(f"{URL}/{id_recurso}/liberar", json=cuerpo)
+
+    assert response.status_code == 409
+    assert estado in response.json()["detail"]
+    assert estado_en_bd(db_session, id_recurso) == estado
+
+def test_liberar_dos_veces(client, db_session):
+    # La segunda liberación responde 409 y el recurso sigue disponible
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, "RESERVED")
+    primero = client.post(f"{URL}/{id_recurso}/liberar")
+
+    response = client.post(f"{URL}/{id_recurso}/liberar")
+
+    assert primero.status_code == 200
+    assert response.status_code == 409
+    assert estado_en_bd(db_session, id_recurso) == "DISPONIBLE"
+
+def test_liberar_recurso_inexistente(client):
+    # Responde 404 e indica que el id no existe
+
+    response = client.post(f"{URL}/999/liberar")
+
+    assert response.status_code == 404
+    assert "999" in response.json()["detail"]
+
+@pytest.mark.parametrize("id_recurso", ["0", "100000000000000000000"])
+def test_liberar_id_fuera_de_rango(client, id_recurso):
+    # Un id que no es válido o no cabe en la base responde 422 en vez de un error interno
+
+    response = client.post(f"{URL}/{id_recurso}/liberar")
+
+    assert response.status_code == 422
+
+def test_liberar_con_cambio_simultaneo(client, db_session, monkeypatch):
+    # Si otra petición despliega el recurso entre la lectura y la actualización,
+    # responde 409 y se mantiene el cambio de la otra petición
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, "RESERVED")
+    cambiar_estado = ResourcesRepository.cambiar_estado
+
+    def desplegado_antes(self, id_cambio, desde, hacia):
+        with Session(db_session.get_bind()) as otra:
+            poner_estado(otra, id_cambio, "DEPLOYED")
+        return cambiar_estado(self, id_cambio, desde, hacia)
+
+    monkeypatch.setattr(ResourcesRepository, "cambiar_estado", desplegado_antes)
+
+    response = client.post(f"{URL}/{id_recurso}/liberar")
+
+    assert response.status_code == 409
+    assert "DEPLOYED" in response.json()["detail"]
+    assert estado_en_bd(db_session, id_recurso) == "DEPLOYED"
+
+@pytest.mark.parametrize(
+    "cuerpo", [{"requiereMantenimiento": "talvez"}, {"requiere_mantenimiento": True}]
+)
+def test_liberar_cuerpo_invalido(client, db_session, cuerpo):
+    # Un valor que no es verdadero o falso, o un campo mal escrito, responde 422 y no cambia nada
+
+    id_recurso = registrar(client)
+    poner_estado(db_session, id_recurso, "RESERVED")
+
+    response = client.post(f"{URL}/{id_recurso}/liberar", json=cuerpo)
+
+    assert response.status_code == 422
+    assert estado_en_bd(db_session, id_recurso) == "RESERVED"
+
 @pytest.mark.parametrize("estado", ["EN MANTENIMIENTO", "OUT_OF_SERVICE"])
 @pytest.mark.parametrize("accion", ["reservar", "desplegar"])
 def test_no_operativo_no_se_reserva_ni_despliega(estado, accion):

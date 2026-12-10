@@ -7,22 +7,33 @@ from sqlalchemy.pool import StaticPool
 from crisisops.core.database import Base, get_db
 from crisisops.main import app
 from crisisops.modules.evacuation.models import (
+    Alert,
     AuditLog,
     EvacuationOrder,
+    EvacuationStatus,
+    EvacuationZone,
     NotificationAttempt,
     PeopleMovement,
     Shelter,
     ShelterAdmission,
 )
+from crisisops.modules.evacuation.router import get_affected_zones_provider
 
 TABLAS_EVACUACION = [
     AuditLog.__table__,
     EvacuationOrder.__table__,
+    EvacuationZone.__table__,
+    Alert.__table__,
     Shelter.__table__,
     PeopleMovement.__table__,
     ShelterAdmission.__table__,
     NotificationAttempt.__table__,
 ]
+
+ZONAS_AFECTADAS_POR_DEFECTO: dict[str, set[str]] = {
+    "1": {"Zona Norte", "Zona Centro", "Sector Costero"},
+    "2": {"Sector Industrial", "Sector Sur"},
+}
 
 
 @pytest.fixture()
@@ -40,11 +51,38 @@ def db_session():
 
 
 @pytest.fixture()
-def client(db_session):
+def zonas_afectadas_grupo_a():
+    return {k: set(v) for k, v in ZONAS_AFECTADAS_POR_DEFECTO.items()}
+
+
+@pytest.fixture()
+def client(db_session, zonas_afectadas_grupo_a):
     app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_affected_zones_provider] = (
+        lambda: lambda emergency_id: zonas_afectadas_grupo_a.get(emergency_id, set())
+    )
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def crear_orden_evacuacion(db_session):
+    def _crear(
+        emergency_id: str = "1",
+        estado: str = EvacuationStatus.DRAFT.value,
+        personas_en_movimiento: int = 0,
+    ) -> EvacuationOrder:
+        orden = EvacuationOrder(
+            emergency_id=emergency_id,
+            status=estado,
+            people_in_motion=personas_en_movimiento,
+        )
+        db_session.add(orden)
+        db_session.commit()
+        return orden
+
+    return _crear
 
 
 @pytest.fixture()
