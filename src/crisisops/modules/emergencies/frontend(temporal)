@@ -30,10 +30,26 @@
 .history-badges{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0 4px}
 .history-badge-group{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#64748b}
 .history-initial{font-size:11px;font-weight:700;color:#087f7c;text-transform:uppercase;letter-spacing:.4px;margin-right:4px}
+.overview-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.overview-top h2{margin:0}
+.overview-section{margin-top:18px}
+.overview-section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+.overview-section-head h3{font-size:15px;margin:0}
+.overview-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#475569;cursor:pointer}
+.overview-toggle input{width:auto;margin:0;padding:0;accent-color:#087e79}
+.comparison-wrap{overflow-x:auto;border:1px solid #e5ebf2;border-radius:10px;background:#fff}
+.comparison-table{width:100%;border-collapse:collapse;font-size:13px}
+.comparison-table th,.comparison-table td{padding:10px 12px;text-align:left;border-bottom:1px solid #edf2f7;vertical-align:top;overflow-wrap:anywhere}
+.comparison-table th{background:#f7f9fc;color:#475569;font-size:12px;font-weight:750;white-space:nowrap}
+.comparison-table tr:last-child td{border-bottom:none}
+.comparison-table tr.is-changed{background:#f2fbf8}
+.comparison-table tr.is-reverted{background:#fffaf0}
+.pill.changed{background:#ddf6ed;color:#147c58}
+.pill.reverted{background:#fff3d9;color:#936600}
 </style></head><body>
 <header class="top"><div class="brand">Crisis<span>Ops</span></div><small>Grupo A · Emergencias y evaluación</small></header>
 <main class="shell"><div class="eyebrow">Panel de gestión · Sprint 1</div><h1 class="heading">Registro de emergencias</h1><p class="intro">Registra una emergencia con datos mínimos en estado <b>REPORTED</b>. Después completa sus antecedentes y valida el reporte.</p>
-<section class="actor" aria-label="Identidad del actor"><div class="field"><label for="actor_name">Usuario (X-Actor)</label><input id="actor_name" value="operador1" maxlength="50" autocomplete="off"></div><div class="field"><label for="actor_role">Rol (X-Actor-Role)</label><select id="actor_role"><option value="OPERATOR">Operador (OPERATOR)</option><option value="COORDINATOR">Coordinador (COORDINATOR)</option><option value="SUPERVISOR">Supervisor (SUPERVISOR)</option></select></div><span class="hint">Identifica quién actúa para la trazabilidad. No es autenticación: el servidor no lo verifica. Solo el COORDINATOR puede validar o rechazar; el SUPERVISOR solo consulta.</span></section>
+<section class="actor" aria-label="Identidad del actor"><div class="field"><label for="actor_name">Usuario (X-Actor)</label><input id="actor_name" value="operador1" maxlength="50" autocomplete="off"></div><div class="field"><label for="actor_role">Rol (X-Actor-Role)</label><select id="actor_role"><option value="OPERATOR">Operador (OPERATOR)</option><option value="COORDINATOR">Coordinador (COORDINATOR)</option><option value="SUPERVISOR">Supervisor (SUPERVISOR)</option></select></div><span class="hint">Identifica quién actúa para la trazabilidad. No es autenticación: el servidor no lo verifica. Solo el COORDINATOR puede validar o rechazar; SUPERVISOR y COORDINATOR pueden consultar antecedentes de supervisión (HU-08).</span></section>
 <div class="layout"><section class="panel"><h2>Nueva emergencia</h2><p class="muted">Los campos con * son obligatorios para el registro inicial. Los demás pueden completarse antes de validar.</p>
 <form id="emergencyForm" novalidate><div class="fields">
 <div class="field"><label for="type">Tipo de emergencia <span>*</span></label><select id="type"><option value="">Seleccionar tipo</option><option value="FIRE">Incendio (FIRE)</option><option value="FLOOD">Inundación (FLOOD)</option><option value="EARTHQUAKE">Sismo (EARTHQUAKE)</option><option value="LANDSLIDE">Deslizamiento (LANDSLIDE)</option><option value="MAJOR_ACCIDENT">Accidente grave (MAJOR_ACCIDENT)</option><option value="HAZMAT">Materiales peligrosos (HAZMAT)</option><option value="OTHER">Otro (OTHER)</option></select></div>
@@ -52,7 +68,7 @@
 <div class="notice" id="message" role="status" aria-live="polite">Completa los datos mínimos y registra la emergencia.</div>
 <div class="field" style="margin-top:14px"><label for="reject_reason">Motivo del rechazo</label><input id="reject_reason" placeholder="Obligatorio solo al rechazar"></div>
 <div class="actions"><button type="button" class="primary" id="validate">Validar reporte</button><button type="button" id="reject">Rechazar reporte</button><button type="button" id="check">Revisar campos</button></div>
-<div class="history"><strong>Historias cubiertas</strong><p>HU-04 · Registro inicial (REPORTED)</p><p>HU-05 · Detección de datos faltantes</p><p>HU-01 · Validación (VALIDATED)</p><p>HU-02 · Consulta de estado y severidad</p><p>HU-03 · Trazabilidad de modificaciones</p><p>HU-06 · Historial de evolución y filtros</p></div>
+<div class="history"><strong>Historias cubiertas</strong><p>HU-04 · Registro inicial (REPORTED)</p><p>HU-05 · Detección de datos faltantes</p><p>HU-01 · Validación (VALIDATED)</p><p>HU-02 · Consulta de estado y severidad</p><p>HU-03 · Trazabilidad de modificaciones</p><p>HU-06 · Historial de evolución y filtros</p><p>HU-08 · Antecedentes actuales e históricos (supervisión)</p></div>
 </aside></div>
 <section class="panel" id="queryPanel" style="margin-top:20px">
 <h2>
@@ -152,6 +168,124 @@
     Ingresa el id de una emergencia para consultar su historial de evolución.
 </div>
 </section>
+<section class="panel" id="overviewPanel" style="margin-top:20px">
+<div class="overview-top">
+    <h2>Antecedentes actuales e históricos — Supervisión (HU-08)</h2>
+    <span class="pill" id="overviewRoleBadge">Rol activo: Operador</span>
+</div>
+<p class="muted">Vista consolidada de solo lectura para supervisión (roles <b>SUPERVISOR</b> y <b>COORDINATOR</b>). Permite revisar los datos vigentes, comparar los valores iniciales frente a los actuales y recorrer el historial completo o filtrado sin sobrescribir registros previos.</p>
+<form id="overviewForm" novalidate>
+    <div class="history-filters">
+        <div class="field">
+            <label for="overview_id">Id de la emergencia</label>
+            <input id="overview_id" type="number" min="1" placeholder="Ej.: 1" aria-label="Id de la emergencia para supervisión">
+        </div>
+        <div class="field">
+            <label for="overview_action">Filtrar historial por evento</label>
+            <select id="overview_action">
+                <option value="">Todos los eventos</option>
+                <option value="CREATED">Creada (CREATED)</option>
+                <option value="UPDATED">Modificada (UPDATED)</option>
+                <option value="VALIDATED">Validada (VALIDATED)</option>
+                <option value="REJECTED">Rechazada (REJECTED)</option>
+            </select>
+        </div>
+        <div class="field">
+            <label for="overview_date_from">Desde (fecha y hora local)</label>
+            <input id="overview_date_from" type="datetime-local" step="1">
+        </div>
+        <div class="field">
+            <label for="overview_date_to">Hasta (fecha y hora local)</label>
+            <input id="overview_date_to" type="datetime-local" step="1">
+        </div>
+    </div>
+    <div class="history-actions">
+        <button class="primary" type="submit" id="overviewBtn">Consultar antecedentes</button>
+        <button type="button" id="overviewClearBtn">Limpiar filtros</button>
+    </div>
+</form>
+<div id="overviewContent" hidden>
+    <div class="summary" id="overviewCurrentBox">
+        <div class="summary-row">
+            <span>Identificador (id)</span>
+            <strong id="ov_id"></strong>
+        </div>
+        <div class="summary-row">
+            <span>Título vigente</span>
+            <strong id="ov_title"></strong>
+        </div>
+        <div class="summary-row">
+            <span>Tipo</span>
+            <strong id="ov_type"></strong>
+        </div>
+        <div class="summary-row">
+            <span>Estado vigente</span>
+            <span class="pill" id="ov_status"></span>
+        </div>
+        <div class="summary-row">
+            <span>Severidad vigente</span>
+            <span class="pill" id="ov_severity"></span>
+        </div>
+        <div class="summary-row">
+            <span>Ubicación</span>
+            <strong id="ov_location"></strong>
+        </div>
+        <div class="summary-row">
+            <span>Reportado por</span>
+            <strong id="ov_reported_by"></strong>
+        </div>
+        <div class="summary-row">
+            <span>Fecha y hora de la emergencia</span>
+            <strong id="ov_date_time"></strong>
+        </div>
+        <div class="summary-row">
+            <span>Descripción vigente</span>
+            <strong id="ov_description"></strong>
+        </div>
+        <div class="summary-row">
+            <span>Eventos históricos</span>
+            <strong id="ov_events"></strong>
+        </div>
+        <div class="summary-row">
+            <span>Filtros aplicados al historial</span>
+            <strong id="ov_filters">Sin filtros</strong>
+        </div>
+    </div>
+
+    <div class="overview-section" id="overviewComparisonBox">
+        <div class="overview-section-head">
+            <h3>Comparación: valor inicial vs. valor actual (<span id="ov_comparison_summary">0 cambios</span>)</h3>
+            <label class="overview-toggle" for="overviewOnlyChanged">
+                <input type="checkbox" id="overviewOnlyChanged">
+                Solo campos con cambios
+            </label>
+        </div>
+        <div class="comparison-wrap">
+            <table class="comparison-table">
+                <thead>
+                    <tr>
+                        <th>Campo</th>
+                        <th>Valor inicial</th>
+                        <th>Valor actual</th>
+                        <th>N.º cambios</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody id="overviewComparisonBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="audit overview-section" id="overviewHistoryBox">
+        <h3>Historial cronológico (<span id="ov_history_count">0</span>)</h3>
+        <p class="muted" id="overviewHistoryEmpty" hidden>No hay eventos en el historial para los filtros aplicados (los datos actuales y la comparación permanecen intactos).</p>
+        <ol class="audit-list" id="overviewHistoryList"></ol>
+    </div>
+</div>
+<div class="notice" id="overviewMessage" role="status" aria-live="polite">
+    Selecciona rol SUPERVISOR o COORDINATOR e ingresa el id de una emergencia para revisar antecedentes actuales e históricos.
+</div>
+</section>
 <p class="foot">CrisisOps · Prototipo local </p></main>
 
 <script>
@@ -168,7 +302,7 @@ const SEVERITY_LABEL={LOW:'Baja (LOW)', MEDIUM:'Media (MEDIUM)', HIGH:'Alta (HIG
 };
 const ACTION_LABEL={CREATED:'Creada',UPDATED:'Modificada',VALIDATED:'Validada',REJECTED:'Rechazada'};
 const ROLE_LABEL={OPERATOR:'Operador',COORDINATOR:'Coordinador',SUPERVISOR:'Supervisor'};
-const FIELD_LABEL={type:'Tipo',type_detail:'Especificación',title:'Título',description:'Descripción',
+const FIELD_LABEL={status:'Estado',type:'Tipo',type_detail:'Especificación',title:'Título',description:'Descripción',
     severity:'Severidad',location_description:'Ubicación',date_time:'Fecha y hora'};
 const TYPE_LABEL={FIRE:'Incendio (FIRE)',FLOOD:'Inundación (FLOOD)',EARTHQUAKE:'Sismo (EARTHQUAKE)',
     LANDSLIDE:'Deslizamiento (LANDSLIDE)',MAJOR_ACCIDENT:'Accidente grave (MAJOR_ACCIDENT)',
@@ -176,6 +310,7 @@ const TYPE_LABEL={FIRE:'Incendio (FIRE)',FLOOD:'Inundación (FLOOD)',EARTHQUAKE:
 const shown=v=>v===null||v===undefined||v===''?'(vacío)':String(v);
 function formatFieldValue(field,val){
     if(val===null||val===undefined||val==='')return '(vacío)';
+    if(field==='status')return STATUS_LABEL[val]||String(val);
     if(field==='severity')return SEVERITY_LABEL[val]||String(val);
     if(field==='type')return TYPE_LABEL[val]||String(val);
     if(field==='date_time'){
@@ -243,6 +378,7 @@ async function queryEmergency(id){
         try{renderAudit(await fetchAudit(id))}
         catch(error){queryNotify('Datos actualizados, pero no se pudo cargar la trazabilidad. '+error.message,'error')}
         syncHistory(id);
+        syncOverview(id);
     }
     catch(error){el('queryResult').hidden=true;queryNotify(error.message,'error')}
     finally{el('queryBtn').disabled=false}
@@ -418,6 +554,201 @@ el('historyClearBtn').onclick=()=>{
         el('historySummary').hidden=true;
         el('historyBox').hidden=true;
         historyNotify('Filtros limpiados. Ingresa el id de una emergencia para consultar su historial.');
+    }
+};
+
+const OVERVIEW_ALLOWED_ROLES=new Set(['SUPERVISOR','COORDINATOR']);
+let lastOverviewId=null;
+let lastOverviewData=null;
+function overviewNotify(message,kind=''){
+    el('overviewMessage').textContent=message;
+    el('overviewMessage').className='notice '+kind;
+}
+function updateOverviewRoleBadge(){
+    const role=el('actor_role').value;
+    const allowed=OVERVIEW_ALLOWED_ROLES.has(role);
+    const label=ROLE_LABEL[role]||role;
+    el('overviewRoleBadge').textContent=allowed
+        ?`Rol activo: ${label} (acceso permitido)`
+        :`Rol activo: ${label} (requiere Supervisor o Coordinador)`;
+    el('overviewRoleBadge').className='pill '+(allowed?'ok':'bad');
+}
+el('actor_role').addEventListener('change',updateOverviewRoleBadge);
+updateOverviewRoleBadge();
+
+function readOverviewFilters(){
+    const action=el('overview_action').value;
+    const rawFrom=el('overview_date_from').value;
+    const rawTo=el('overview_date_to').value;
+    return {
+        action,
+        rawFrom,
+        rawTo,
+        date_from:toUtcIso(rawFrom),
+        date_to:toUtcIso(rawTo),
+    };
+}
+async function fetchOverview(id,filters={}){
+    const headers=actorHeaders();
+    const params=new URLSearchParams();
+    if(filters.action)params.set('action',filters.action);
+    if(filters.date_from)params.set('date_from',filters.date_from);
+    if(filters.date_to)params.set('date_to',filters.date_to);
+    const qs=params.toString();
+    let response;
+    try{response=await fetch(`${EMERGENCIES_URL}/${id}/overview${qs?'?'+qs:''}`,{headers})}
+    catch{throw new Error('No se pudo conectar con el servidor. Verifica que esté en ejecución y permita conexiones desde esta página.')}
+    let data=null;
+    try{data=await response.json()}catch{}
+    if(response.status===404)throw new Error((data&&data.message)||`No existe una emergencia con id ${id}.`);
+    if(!response.ok)throw new Error(errorText(response.status,data));
+    return data;
+}
+function comparisonRow(item){
+    const tr=document.createElement('tr');
+    if(item.changed)tr.className='is-changed';
+    else if(item.changes_count>0)tr.className='is-reverted';
+
+    const tdField=document.createElement('td');
+    const strong=document.createElement('strong');
+    strong.textContent=FIELD_LABEL[item.field]||item.field;
+    tdField.append(strong);
+
+    const tdInit=document.createElement('td');
+    tdInit.textContent=formatFieldValue(item.field,item.initial_value);
+
+    const tdCurr=document.createElement('td');
+    tdCurr.textContent=formatFieldValue(item.field,item.current_value);
+
+    const tdCount=document.createElement('td');
+    tdCount.textContent=String(item.changes_count);
+
+    const tdState=document.createElement('td');
+    const pill=document.createElement('span');
+    if(item.changed){
+        pill.className='pill changed';
+        pill.textContent='Modificado';
+    }else if(item.changes_count>0){
+        pill.className='pill reverted';
+        pill.textContent='Volvió al inicial';
+    }else{
+        pill.className='pill none';
+        pill.textContent='Sin cambios';
+    }
+    tdState.append(pill);
+
+    tr.append(tdField,tdInit,tdCurr,tdCount,tdState);
+    return tr;
+}
+function renderOverviewComparison(comparison){
+    const onlyChanged=el('overviewOnlyChanged').checked;
+    const changedFields=comparison.filter(item=>item.changed||item.changes_count>0).length;
+    const totalFieldChanges=comparison.reduce((sum,item)=>sum+item.changes_count,0);
+    el('ov_comparison_summary').textContent=`${changedFields} de ${comparison.length} campos con actividad · ${totalFieldChanges} ${totalFieldChanges===1?'cambio':'cambios'}`;
+
+    const rows=onlyChanged
+        ?comparison.filter(item=>item.changed||item.changes_count>0)
+        :comparison;
+
+    if(!rows.length){
+        const tr=document.createElement('tr');
+        const td=document.createElement('td');
+        td.colSpan=5;
+        td.textContent='Ningún campo presenta cambios respecto al registro inicial.';
+        tr.append(td);
+        el('overviewComparisonBody').replaceChildren(tr);
+        return;
+    }
+    el('overviewComparisonBody').replaceChildren(...rows.map(comparisonRow));
+}
+function renderOverview(data,filters){
+    const c=data.current;
+    el('ov_id').textContent=c.id;
+    el('ov_title').textContent=c.title||'(sin título)';
+    el('ov_type').textContent=c.type==='OTHER'&&c.type_detail
+        ?`${TYPE_LABEL[c.type]||c.type} — ${c.type_detail}`
+        :(TYPE_LABEL[c.type]||c.type);
+    el('ov_status').textContent=STATUS_LABEL[c.status]||c.status;
+    el('ov_status').className='pill '+(STATUS_KIND[c.status]||'');
+    el('ov_severity').textContent=c.severity?(SEVERITY_LABEL[c.severity]||c.severity):'Sin asignar';
+    el('ov_severity').className='pill '+(c.severity?'sev-'+c.severity.toLowerCase():'none');
+    el('ov_location').textContent=c.location_description||'(vacío)';
+    el('ov_reported_by').textContent=c.reported_by||'(vacío)';
+    el('ov_date_time').textContent=formatFieldValue('date_time',c.date_time);
+    el('ov_description').textContent=c.description||'(vacío)';
+    el('ov_events').textContent=`Mostrando ${data.history.length} de ${data.total_events} ${data.total_events===1?'evento total':'eventos totales'}`;
+    el('ov_filters').textContent=describeHistoryFilters(filters);
+
+    renderOverviewComparison(data.comparison);
+
+    el('ov_history_count').textContent=`${data.history.length} de ${data.total_events}`;
+    el('overviewHistoryList').replaceChildren(...data.history.map(historyLine));
+    el('overviewHistoryEmpty').hidden=data.history.length>0;
+    el('overviewContent').hidden=false;
+}
+async function queryOverview(id){
+    const filters=readOverviewFilters();
+    el('overviewBtn').disabled=true;
+    try{
+        const data=await fetchOverview(id,filters);
+        lastOverviewId=id;
+        lastOverviewData=data;
+        renderOverview(data,filters);
+        overviewNotify(
+            data.history.length
+                ?'Antecedentes actuales e históricos cargados (vista de solo lectura).'
+                :'Antecedentes actuales y comparación cargados; no hay eventos de historial para los filtros aplicados.',
+            'success'
+        );
+    }
+    catch(error){
+        lastOverviewData=null;
+        el('overviewContent').hidden=true;
+        overviewNotify(error.message,'error');
+    }
+    finally{el('overviewBtn').disabled=false}
+}
+function syncOverview(id){
+    if(lastOverviewId!==id){
+        el('overview_action').value='';
+        el('overview_date_from').value='';
+        el('overview_date_to').value='';
+    }
+    el('overview_id').value=id;
+    if(OVERVIEW_ALLOWED_ROLES.has(el('actor_role').value)){
+        queryOverview(id);
+    }else{
+        lastOverviewData=null;
+        el('overviewContent').hidden=true;
+        overviewNotify(`Emergencia #${id} cargada. Cambia el rol superior a SUPERVISOR o COORDINATOR para consultar la vista de supervisión (HU-08).`);
+    }
+}
+el('overviewOnlyChanged').addEventListener('change',()=>{
+    if(lastOverviewData)renderOverviewComparison(lastOverviewData.comparison);
+});
+el('overviewForm').onsubmit=event=>{
+    event.preventDefault();
+    const id=Number(el('overview_id').value);
+    if(!Number.isInteger(id)||id<1){
+        lastOverviewData=null;
+        el('overviewContent').hidden=true;
+        overviewNotify('Ingresa un id numérico válido (1 o mayor).','error');
+        return;
+    }
+    queryOverview(id);
+};
+el('overviewClearBtn').onclick=()=>{
+    el('overview_action').value='';
+    el('overview_date_from').value='';
+    el('overview_date_to').value='';
+    el('overviewOnlyChanged').checked=false;
+    const id=Number(el('overview_id').value);
+    if(Number.isInteger(id)&&id>=1){
+        queryOverview(id);
+    }else{
+        lastOverviewData=null;
+        el('overviewContent').hidden=true;
+        overviewNotify('Filtros limpiados. Ingresa el id de una emergencia para consultar antecedentes.');
     }
 };
 

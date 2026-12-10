@@ -7,7 +7,12 @@ from sqlalchemy.pool import StaticPool
 
 from crisisops.core.database import Base, get_db
 from crisisops.main import app
-from crisisops.modules.personnel.models import PersonnelAssignment, Responder, Shift
+from crisisops.modules.personnel.models import (
+    PersonnelAssignment,
+    Responder,
+    ResponderUnavailability,
+    Shift,
+)
 
 URL = "/api/v1/personnel/responders/available"
 
@@ -19,7 +24,12 @@ def client():
     )
     Base.metadata.create_all(
         engine,
-        tables=[Responder.__table__, Shift.__table__, PersonnelAssignment.__table__],
+        tables=[
+            Responder.__table__,
+            Shift.__table__,
+            PersonnelAssignment.__table__,
+            ResponderUnavailability.__table__,
+        ],
     )
     with Session(engine) as db:
         anteriores = app.dependency_overrides.copy()

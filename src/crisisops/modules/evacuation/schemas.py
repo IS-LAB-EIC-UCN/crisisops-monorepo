@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -159,3 +159,14 @@ class MisionEvacuacionOut(BaseModel):
     orden_id: int
     mission_id: int
     operation_id: int
+class AuditLogRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    entity_type: str
+    entity_id: str
+    event_type: str
+    actor: str
+    previous_value: Any | None
+    new_value: Any | None
+    occurred_at: datetime
