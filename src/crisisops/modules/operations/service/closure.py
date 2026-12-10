@@ -39,19 +39,22 @@ class MissionClosureService:
         repository: AssignmentsRepository,
         release_resource: Callable[[int], None],
         release_personnel: Callable[[int], None],
+        complete_personnel: Callable[[int], None],
     ) -> None:
         self.repository = repository
         self.release_resource = release_resource
         self.release_personnel = release_personnel
+        self.complete_personnel = complete_personnel
 
-    def _release(self, mission: Mission) -> None:
+    def _release(self, mission: Mission, release_personnel: Callable[[int], None]) -> None:
+        """Suelta en B y C lo asignado a la misión; en C se cancela o se completa."""
         assignments = [
             ("B", a.resource_id, a, self.release_resource)
             for r in mission.resource_requirements
             for a in r.assignments
             if a.status != AssignmentStatus.RELEASED
         ] + [
-            ("C", int(a.external_ref), a, self.release_personnel)
+            ("C", int(a.external_ref), a, release_personnel)
             for r in mission.personnel_requirements
             for a in r.assignments
             if a.status != AssignmentStatus.RELEASED
@@ -72,7 +75,7 @@ class MissionClosureService:
         mission = self.repository.get_mission(mission_id)
         validar_cancelacion(mission_id, mission.status if mission else None, reason)
         try:
-            self._release(mission)
+            self._release(mission, self.release_personnel)
             self._cambiar_estado(
                 mission, MissionStatus.CANCELLED, "MISSION_CANCELLED", reason or None
             )
@@ -97,7 +100,7 @@ class MissionClosureService:
         mission = self.repository.get_mission(mission_id)
         validar_estado(mission_id, mission.status if mission else None, MissionStatus.IN_PROGRESS)
         try:
-            self._release(mission)
+            self._release(mission, self.complete_personnel)
             self._cambiar_estado(mission, MissionStatus.COMPLETED, "MISSION_COMPLETED")
             self.repository.commit()
         except Exception:

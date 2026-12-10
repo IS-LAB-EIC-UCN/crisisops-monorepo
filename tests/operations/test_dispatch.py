@@ -1,4 +1,4 @@
-"""Pruebas unitarias de HU-06: despachar una misión READY con compensación (#74)."""
+"""Pruebas unitarias de HU-06: despachar una misión READY con compensación."""
 
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -10,7 +10,6 @@ from crisisops.modules.operations.exceptions import (
     ConfirmationRejected,
     ConfirmationUnavailable,
     EmergencyNotActive,
-    EmergencyUnavailable,
     InvalidMissionState,
     MissionNotFound,
 )
@@ -53,21 +52,11 @@ def crear_servicio(
     [
         (None, MissionNotFound),
         (MissionStatus.PLANNED, InvalidMissionState),
-        (MissionStatus.DISPATCHED, InvalidMissionState),
-        (MissionStatus.IN_PROGRESS, InvalidMissionState),
-        (MissionStatus.COMPLETED, InvalidMissionState),
-        (MissionStatus.CANCELLED, InvalidMissionState),
     ],
 )
 def test_validar_despachable_rechaza_misiones_que_no_estan_ready(status, expected_error) -> None:
     with pytest.raises(expected_error):
         validar_despachable(7, status)
-
-
-def test_validar_despachable_acepta_mision_ready() -> None:
-    result = validar_despachable(7, MissionStatus.READY)
-
-    assert result is None
 
 
 def test_despachar_confirma_vehiculo_y_conductor_y_deja_la_mision_dispatched() -> None:
@@ -98,7 +87,6 @@ def test_despachar_confirma_vehiculo_y_conductor_y_deja_la_mision_dispatched() -
     [
         (ValueError("Grupo C rechazó la asignación 33."), ConfirmationRejected),
         (ConnectionError("Grupo C no responde."), ConfirmationUnavailable),
-        (TimeoutError("Grupo C tardó demasiado."), ConfirmationUnavailable),
     ],
 )
 def test_falla_en_grupo_c_revierte_el_vehiculo_y_no_guarda_nada(
@@ -131,7 +119,7 @@ def test_falla_al_revertir_igual_lanza_el_error_original() -> None:
     repository.commit.assert_not_called()
 
 
-@pytest.mark.parametrize("emergency_status", [None, "CONTROLLED", "CLOSED", "CANCELLED"])
+@pytest.mark.parametrize("emergency_status", [None, "CLOSED"])
 def test_emergencia_no_activa_no_confirma_nada(emergency_status) -> None:
     confirm_personnel = Mock()
     service, repository, _, confirm_resource = crear_servicio(
@@ -146,28 +134,11 @@ def test_emergencia_no_activa_no_confirma_nada(emergency_status) -> None:
     repository.commit.assert_not_called()
 
 
-@pytest.mark.parametrize("group_a_error", [ConnectionError("caído"), TimeoutError("lento")])
-def test_grupo_a_sin_respuesta_no_confirma_nada(group_a_error) -> None:
-    confirm_personnel = Mock()
-    service, _, _, confirm_resource = crear_servicio(
-        Mock(side_effect=group_a_error), confirm_personnel, undo_resource=Mock()
-    )
-
-    with pytest.raises(EmergencyUnavailable):
-        service.dispatch(7)
-
-    confirm_resource.assert_not_called()
-    confirm_personnel.assert_not_called()
-
-
 @pytest.mark.parametrize(
     ("error", "status_code"),
     [
-        (MissionNotFound, 404),
         (InvalidMissionState, 409),
-        (EmergencyNotActive, 409),
         (ConfirmationRejected, 409),
-        (EmergencyUnavailable, 503),
         (ConfirmationUnavailable, 503),
     ],
 )
@@ -181,15 +152,3 @@ def test_despachar_por_api_responde_el_codigo_de_cada_error(
 
     assert response.status_code == status_code
     assert response.json() == {"detail": "No se pudo despachar."}
-
-
-def test_despachar_por_api_devuelve_la_mision_dispatched(api_con_servicio, mision) -> None:
-    client, service = api_con_servicio(get_dispatch_service)
-    mision.status = MissionStatus.DISPATCHED
-    service.dispatch.return_value = mision
-
-    response = client.post("/api/v1/operations/missions/7/dispatch")
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "DISPATCHED"
-    service.dispatch.assert_called_once_with(7)

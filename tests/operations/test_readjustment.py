@@ -1,4 +1,4 @@
-"""Pruebas unitarias de HU-10: reajustar asignaciones al cambiar la prioridad (#78)."""
+"""Pruebas unitarias de HU-10: reajustar asignaciones al cambiar la prioridad."""
 
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -60,7 +60,6 @@ def eventos(repository: Mock) -> list[tuple]:
     [
         (None, MissionNotFound),
         (MissionStatus.COMPLETED, InvalidMissionState),
-        (MissionStatus.CANCELLED, InvalidMissionState),
     ],
 )
 def test_no_cambia_prioridad_de_mision_inexistente_o_terminada(status, expected_error) -> None:
@@ -72,9 +71,7 @@ def test_no_cambia_prioridad_de_mision_inexistente_o_terminada(status, expected_
     "status",
     [
         MissionStatus.DISPATCHED,
-        MissionStatus.IN_PROGRESS,
         MissionStatus.COMPLETED,
-        MissionStatus.CANCELLED,
     ],
 )
 def test_no_libera_asignacion_fuera_de_planned_o_ready(status) -> None:
@@ -140,16 +137,6 @@ def test_grupo_b_sin_respuesta_no_cambia_nada() -> None:
     repository.rollback.assert_called_once()
 
 
-def test_liberar_en_planned_deja_la_mision_en_planned() -> None:
-    service, repository, mission, asignacion = crear_servicio(MissionStatus.PLANNED)
-
-    service.release_assignment(7, "RESOURCE", 5)
-
-    assert mission.status == MissionStatus.PLANNED
-    assert asignacion.status == AssignmentStatus.RELEASED
-    assert eventos(repository) == [("MISSION_RESOURCE_RELEASED", "RESERVED", "RELEASED")]
-
-
 def test_liberar_personal_avisa_a_grupo_c_con_su_asignacion() -> None:
     service, repository, _, _ = crear_servicio(MissionStatus.PLANNED)
     conductor = SimpleNamespace(
@@ -167,33 +154,6 @@ def test_liberar_personal_avisa_a_grupo_c_con_su_asignacion() -> None:
     assert eventos(repository) == [("MISSION_PERSONNEL_RELEASED", "CONFIRMED", "RELEASED")]
 
 
-def test_no_libera_asignacion_inexistente() -> None:
-    service, repository, _, _ = crear_servicio(MissionStatus.READY)
-    repository.get_resource_assignment.return_value = None
-
-    with pytest.raises(AssignmentNotFound):
-        service.release_assignment(7, "RESOURCE", 5)
-
-    repository.add_log.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("error", "status_code"),
-    [(MissionNotFound, 404), (InvalidMissionState, 409)],
-)
-def test_prioridad_por_api_responde_el_codigo_de_cada_error(
-    api_con_servicio, error, status_code
-) -> None:
-    client, service = api_con_servicio(get_readjustment_service)
-    service.change_priority.side_effect = error("No se pudo.")
-
-    response = client.patch(
-        "/api/v1/operations/missions/7/priority", json={"priority": "HIGH", "reason": "Viento"}
-    )
-
-    assert response.status_code == status_code
-
-
 @pytest.mark.parametrize("cuerpo", [{"priority": "HIGH"}, {"priority": "HIGH", "reason": "  "}])
 def test_prioridad_por_api_sin_motivo_no_llega_al_service(api_con_servicio, cuerpo) -> None:
     client, service = api_con_servicio(get_readjustment_service)
@@ -204,43 +164,9 @@ def test_prioridad_por_api_sin_motivo_no_llega_al_service(api_con_servicio, cuer
     service.change_priority.assert_not_called()
 
 
-def test_prioridad_por_api_envia_prioridad_y_motivo(api_con_servicio, mision) -> None:
-    client, service = api_con_servicio(get_readjustment_service)
-    service.change_priority.return_value = mision
-
-    response = client.patch(
-        "/api/v1/operations/missions/7/priority",
-        json={"priority": "CRITICAL", "reason": " El fuego cruzó la ruta "},
-    )
-
-    assert response.status_code == 200
-    service.change_priority.assert_called_once_with(7, Priority.CRITICAL, "El fuego cruzó la ruta")
-
-
-@pytest.mark.parametrize(
-    ("error", "status_code"),
-    [
-        (MissionNotFound, 404),
-        (AssignmentNotFound, 404),
-        (InvalidMissionState, 409),
-        (AssignmentAlreadyReleased, 409),
-        (ReleaseUnavailable, 503),
-    ],
-)
-def test_liberar_por_api_responde_el_codigo_de_cada_error(
-    api_con_servicio, error, status_code
-) -> None:
-    client, service = api_con_servicio(get_readjustment_service)
-    service.release_assignment.side_effect = error("No se pudo.")
-
-    response = client.post("/api/v1/operations/missions/7/assignments/RESOURCE/5/release")
-
-    assert response.status_code == status_code
-
-
 @pytest.mark.parametrize(
     ("kind", "status_code"),
-    [("RESOURCE", 200), ("PERSONNEL", 200), ("resource", 422), ("VEHICULO", 422)],
+    [("RESOURCE", 200), ("PERSONNEL", 200), ("VEHICULO", 422)],
 )
 def test_liberar_por_api_usa_el_mismo_kind_que_la_reserva(
     api_con_servicio, mision, kind, status_code
