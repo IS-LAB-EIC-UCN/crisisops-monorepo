@@ -9,8 +9,12 @@ from crisisops.modules.evacuation.exceptions import (
     AdmisionNoEncontrada,
     EmergenciaNoCompatible,
     OcupacionInconsistente,
+    OperacionDeOtraEmergencia,
+    OperacionesNoDisponible,
+    OperacionNoEncontrada,
     OrdenEvacuacionNoActiva,
     OrdenEvacuacionNoEncontrada,
+    OrdenYaTieneMision,
     ReasignacionMismoRefugio,
     RefugioNoEncontrado,
     RefugioNoHabilitado,
@@ -48,12 +52,14 @@ from crisisops.modules.evacuation.schemas import (
     EstadoRefugioOut,
     EvacuationOut,
     InstruccionOut,
+    MisionEvacuacionOut,
     MovimientoPersonasOut,
     ReasignacionOut,
     RefugioDisponibleOut,
     SalidaOut,
     SituacionRefugioOut,
 )
+from crisisops.shared.enums import Priority
 
 ESTADOS_SIN_INGRESOS = (ShelterStatus.PLANNED.value, ShelterStatus.CLOSED.value)
 
@@ -604,3 +610,67 @@ class OrdenEvacuacionService:
     def _exigir_rol(actor: CurrentUser) -> None:
         if actor.role not in ROLES_GESTION_ORDENES:
             raise RolNoAutorizado(actor.role.value)
+
+
+class MisionEvacuacionService:
+    def __init__(
+        self,
+        repository: OrdenEvacuacionRepository,
+        obtener_emergencia_de_operacion: Callable[[int], int | None],
+        crear_mision: Callable[[int, str, str, str], int],
+    ) -> None:
+        self.repository = repository
+        self.obtener_emergencia_de_operacion = obtener_emergencia_de_operacion
+        self.crear_mision = crear_mision
+
+    def solicitar_mision(
+        self, orden_id: int, operation_id: int, prioridad: Priority, actor: CurrentUser
+    ) -> MisionEvacuacionOut:
+        try:
+            if actor.role not in ROLES_GESTION_ORDENES:
+                raise RolNoAutorizado(actor.role.value)
+
+            orden = self._orden_vinculable(orden_id)
+
+            emergencia_operacion = self.obtener_emergencia_de_operacion(operation_id)
+            if emergencia_operacion is None:
+                raise OperacionNoEncontrada(operation_id)
+            if not _misma_emergencia(emergencia_operacion, orden.emergency_id):
+                raise OperacionDeOtraEmergencia(
+                    operation_id, emergencia_operacion, orden.emergency_id
+                )
+
+            mission_id = self.crear_mision(
+                operation_id, f"Evacuación orden {orden_id}", prioridad.value, actor.username
+            )
+
+            orden = self._orden_vinculable(orden_id)
+            orden.mission_id = mission_id
+            self.repository.confirmar()
+        except (ConnectionError, TimeoutError) as error:
+            self.repository.deshacer()
+            raise OperacionesNoDisponible(operation_id) from error
+        except Exception:
+            self.repository.deshacer()
+            raise
+
+        return MisionEvacuacionOut(
+            orden_id=orden_id, mission_id=mission_id, operation_id=operation_id
+        )
+
+    def _orden_vinculable(self, orden_id: int) -> EvacuationOrder:
+        orden = self.repository.get_orden_para_actualizar(orden_id)
+        if orden is None:
+            raise OrdenEvacuacionNoEncontrada(orden_id)
+        if orden.status != EvacuationStatus.ACTIVE.value:
+            raise OrdenEvacuacionNoActiva(orden_id, orden.status)
+        if orden.mission_id is not None:
+            raise OrdenYaTieneMision(orden_id, orden.mission_id)
+        return orden
+
+
+def _misma_emergencia(emergency_id_operacion: int, emergency_id_orden: str) -> bool:
+    try:
+        return int(emergency_id_orden) == emergency_id_operacion
+    except ValueError:
+        return False
